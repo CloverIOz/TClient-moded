@@ -350,6 +350,9 @@ void CPlayer::Snap(int SnappingClient)
 		m_ClientInfo.m_ColorFeet = m_TeeInfos.m_ColorFeet;
 	}
 	Server()->SnapNewItem(TranslatedId, m_ClientInfo);
+	// Advertise support even while the local player has no character.
+	if(SnappingClient == m_ClientId)
+		Server()->SnapNewItem(TranslatedId, m_SpinCrosshair);
 
 	int SnappingClientVersion = GameServer()->GetClientVersion(SnappingClient);
 	int Latency = SnappingClient == SERVER_DEMO_CLIENT ? m_Latency.m_Min : GameServer()->m_apPlayers[SnappingClient]->m_aCurLatency[m_ClientId];

@@ -403,6 +403,11 @@ Objects = [
 	NetEventEx("MapSoundWorld:Common", "map-sound-world@netevent.ddnet.org", [
 		NetIntAny("m_SoundId"),
 	]),
+
+	NetObjectEx("SpinCrosshair", "spin-crosshair@netobj.tclientmoded", [
+		NetIntRange("m_Rpm", 0, 600),
+		NetIntRange("m_Phase", 0, "60 * SERVER_TICK_SPEED - 1"),
+	]),
 ]
 
 Messages = [
@@ -666,5 +671,9 @@ Messages = [
 	
 	NetMessageEx("Sv_MapInfo", "map-info@netmsg.ddnet.org", [
 		NetString("m_pDescription"),
+	]),
+
+	NetMessageEx("Cl_SpinCrosshair", "spin-crosshair@netmsg.tclientmoded", [
+		NetIntRange("m_Rpm", 0, 600),
 	]),
 ]

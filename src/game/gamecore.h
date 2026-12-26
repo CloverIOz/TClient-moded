@@ -20,6 +20,19 @@
 class CCollision;
 class CTeamsCore;
 
+// Phase is measured in fractions of a turn. Reduce the tick before multiplying
+// so both ends stay precise even on long-running servers.
+constexpr int SPIN_PERIOD = 60 * SERVER_TICK_SPEED;
+inline int SpinPhase(const CNetObj_SpinCrosshair &Spin, int Tick)
+{
+	return (Spin.m_Phase + (Tick % SPIN_PERIOD) * Spin.m_Rpm) % SPIN_PERIOD;
+}
+
+inline float SpinAngle(const CNetObj_SpinCrosshair &Spin, int Tick, float Fraction = 0.0f)
+{
+	return (SpinPhase(Spin, Tick) + Fraction * Spin.m_Rpm) * (2.0f * pi / SPIN_PERIOD);
+}
+
 class CTuneParam
 {
 	int m_Value;

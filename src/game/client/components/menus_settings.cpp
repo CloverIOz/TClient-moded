@@ -189,13 +189,21 @@ void CMenus::RenderSettings(CUIRect MainView)
 			MainView.HSplitTop(5.0f, nullptr, &MainView);
 			MainView.HSplitTop(20.0f, &Button, &MainView);
 			Button.w = std::min(Button.w, 440.0f);
-			Ui()->DoScrollbarOption(&g_Config.m_TcSpinCrosshairSpeed, &g_Config.m_TcSpinCrosshairSpeed, &Button, "Скорость", 10, 300, &CUi::ms_LinearScrollbarScale, 0, " об/мин");
+			Ui()->DoScrollbarOption(&g_Config.m_TcSpinCrosshairSpeed, &g_Config.m_TcSpinCrosshairSpeed, &Button, "Скорость", 10, 600, &CUi::ms_LinearScrollbarScale, 0, " об/мин");
 
 			MainView.HSplitTop(8.0f, nullptr, &MainView);
 			MainView.HSplitTop(18.0f, &Button, nullptr);
 			SLabelProperties Hint;
 			Hint.SetColor(ColorRGBA(1.0f, 1.0f, 1.0f, 0.75f));
-			Ui()->DoLabel(&Button, "Вращение видят другие игроки. При стрельбе и хуке используется твой прицел.", 13.0f, TEXTALIGN_ML, Hint);
+			const auto &Snap = GameClient()->m_Snap;
+			const char *pHint = "Непрерывное вращение при стрельбе и хуке требует сервера TClientModed.";
+			if(Client()->State() == IClient::STATE_ONLINE && in_range(Snap.m_LocalClientId, MAX_CLIENTS - 1))
+			{
+				pHint = Snap.m_apSpinCrosshairs[Snap.m_LocalClientId] ?
+					"Сервер поддерживает непрерывное вращение. Твой прицел не меняется." :
+					"Обычный сервер. При стрельбе и хуке передаётся реальное направление.";
+			}
+			Ui()->DoLabel(&Button, pHint, 13.0f, TEXTALIGN_ML, Hint);
 		}
 	}
 	else if(g_Config.m_UiSettingsPage == SETTINGS_PROFILES) // TClient

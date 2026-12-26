@@ -130,6 +130,9 @@ float CPlayers::GetPlayerTargetAngle(
 	}
 
 	// using unpredicted angle when rendering other players in-game
+	if(const auto Spin = GameClient()->GetSpinAngle(ClientId))
+		return *Spin;
+
 	if(ClientId >= 0)
 		Intra = Client()->IntraGameTick(g_Config.m_ClDummy);
 
@@ -833,7 +836,8 @@ void CPlayers::RenderPlayer(
 			if(Player.m_Weapon == WEAPON_HAMMER)
 			{
 				// TODO: Make this less intrusive
-				switch(g_Config.m_TcHammerRotatesWithCursor)
+				// The static hammer animation would otherwise discard the visual angle.
+				switch(GameClient()->GetSpinAngle(ClientId) ? 2 : g_Config.m_TcHammerRotatesWithCursor)
 				{
 				case 0:
 				{

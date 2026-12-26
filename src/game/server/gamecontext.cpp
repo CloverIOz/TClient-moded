@@ -2249,6 +2249,21 @@ void CGameContext::OnMessage(int MsgId, CUnpacker *pUnpacker, int ClientId)
 		case NETMSGTYPE_CL_CAMERAINFO:
 			OnCameraInfoNetMessage(static_cast<CNetMsg_Cl_CameraInfo *>(pRawMsg), ClientId);
 			break;
+		case NETMSGTYPE_CL_SPINCROSSHAIR:
+		{
+			CPlayer *pPlayer = m_apPlayers[ClientId];
+			if(!pPlayer)
+				break;
+			pPlayer->m_SupportsSpinCrosshair = true;
+			auto &Spin = pPlayer->m_SpinCrosshair;
+			const int Tick = Server()->Tick();
+			const int Phase = SpinPhase(Spin, Tick);
+			Spin.m_Rpm = static_cast<const CNetMsg_Cl_SpinCrosshair *>(pRawMsg)->m_Rpm;
+			// Shift the phase so speed changes never reset the angle.
+			const int NewPhase = ((Tick % SPIN_PERIOD) * Spin.m_Rpm) % SPIN_PERIOD;
+			Spin.m_Phase = (Phase + SPIN_PERIOD - NewPhase) % SPIN_PERIOD;
+			break;
+		}
 		case NETMSGTYPE_CL_SETSPECTATORMODE:
 			OnSetSpectatorModeNetMessage(static_cast<CNetMsg_Cl_SetSpectatorMode *>(pRawMsg), ClientId);
 			break;

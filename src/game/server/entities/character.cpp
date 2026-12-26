@@ -1084,7 +1084,7 @@ void CCharacter::CancelSwapRequests()
 	GetPlayer()->m_SwapTargetsClientId = -1;
 }
 
-void CCharacter::SnapCharacter(int SnappingClient, int MapId)
+void CCharacter::SnapCharacter(int SnappingClient, int MapId, bool Spin, float DisplayAngle)
 {
 	int SnappingClientVersion = GameServer()->GetClientVersion(SnappingClient);
 	CCharacterCore *pCore;
@@ -1153,6 +1153,8 @@ void CCharacter::SnapCharacter(int SnappingClient, int MapId)
 		CNetObj_Character Character = {};
 
 		pCore->Write(&Character);
+		if(Spin)
+			Character.m_Angle = round_to_int(DisplayAngle * 256.0f);
 
 		Character.m_Tick = Tick;
 		Character.m_Emote = Emote;
@@ -1175,6 +1177,8 @@ void CCharacter::SnapCharacter(int SnappingClient, int MapId)
 		protocol7::CNetObj_Character Character = {};
 
 		pCore->Write(reinterpret_cast<CNetObj_CharacterCore *>(static_cast<protocol7::CNetObj_CharacterCore *>(&Character)));
+		if(Spin)
+			Character.m_Angle = round_to_int(DisplayAngle * 256.0f);
 		if(Character.m_Angle > (int)(pi * 256.0f))
 		{
 			Character.m_Angle -= (int)(2.0f * pi * 256.0f);
@@ -1290,8 +1294,14 @@ void CCharacter::Snap(int SnappingClient)
 		return;
 	}
 
-	// otherwise show our normal tee and send ddnet character stuff
-	SnapCharacter(SnappingClient, TranslatedId);
+	// Only change outgoing display data. Never modify the core or weapon/hook input.
+	const auto &Spin = m_pPlayer->m_SpinCrosshair;
+	const bool ShowSpin = Spin.m_Rpm > 0 && SnappingClient != m_pPlayer->GetCid();
+	const bool LegacySpin = ShowSpin && SnappingClient >= 0 && !GameServer()->m_apPlayers[SnappingClient]->m_SupportsSpinCrosshair;
+	if(ShowSpin && !LegacySpin)
+		Server()->SnapNewItem(TranslatedId, Spin);
+	const float DisplayAngle = LegacySpin ? SpinAngle(Spin, Server()->Tick()) : 0.0f;
+	SnapCharacter(SnappingClient, TranslatedId, LegacySpin, DisplayAngle);
 
 	CNetObj_DDNetCharacter DDNetCharacter = {};
 	DDNetCharacter.m_Flags = 0;
@@ -1371,6 +1381,11 @@ void CCharacter::Snap(int SnappingClient)
 	}
 	DDNetCharacter.m_TargetX = m_Core.m_Input.m_TargetX;
 	DDNetCharacter.m_TargetY = m_Core.m_Input.m_TargetY;
+	if(LegacySpin)
+	{
+		DDNetCharacter.m_TargetX = round_to_int(300.0f * std::cos(DisplayAngle));
+		DDNetCharacter.m_TargetY = round_to_int(300.0f * std::sin(DisplayAngle));
+	}
 
 	// OVERRIDE_NONE is the default value, the object is zeroed, so it would incorrectly become 0
 	DDNetCharacter.m_TuneZoneOverride = TuneZone::OVERRIDE_NONE;

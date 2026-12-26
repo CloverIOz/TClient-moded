@@ -720,6 +720,7 @@ void CGameClient::OnReset()
 
 	std::fill(std::begin(m_aDDRaceMsgSent), std::end(m_aDDRaceMsgSent), false);
 	std::fill(std::begin(m_aShowOthers), std::end(m_aShowOthers), SHOW_OTHERS_NOT_SET);
+	std::fill(std::begin(m_aSentSpinSpeed), std::end(m_aSentSpinSpeed), -1);
 	std::fill(std::begin(m_aEnableSpectatorCount), std::end(m_aEnableSpectatorCount), -1);
 	std::fill(std::begin(m_aLastUpdateTick), std::end(m_aLastUpdateTick), 0);
 
@@ -936,6 +937,7 @@ void CGameClient::OnDummyDisconnect()
 	m_aLocalIds[1] = -1;
 	m_aDDRaceMsgSent[1] = false;
 	m_aShowOthers[1] = SHOW_OTHERS_NOT_SET;
+	m_aSentSpinSpeed[1] = -1;
 	m_aEnableSpectatorCount[1] = -1;
 	m_aLastNewPredictedTick[1] = -1;
 }
@@ -1961,6 +1963,10 @@ void CGameClient::OnNewSnapshot(bool DummySwapped)
 					}
 				}
 			}
+			else if(Item.m_Type == NETOBJTYPE_SPINCROSSHAIR && in_range(Item.m_Id, MAX_CLIENTS - 1))
+			{
+				m_Snap.m_apSpinCrosshairs[Item.m_Id] = static_cast<const CNetObj_SpinCrosshair *>(Item.m_pData);
+			}
 			else if(Item.m_Type == NETOBJTYPE_DDNETCHARACTER)
 			{
 				const CNetObj_DDNetCharacter *pCharacterData = (const CNetObj_DDNetCharacter *)Item.m_pData;
@@ -2348,6 +2354,26 @@ void CGameClient::OnNewSnapshot(bool DummySwapped)
 		Msg.AddInt(DDNetVersion());
 		Client()->SendMsg(i, &Msg, MSGFLAG_VITAL);
 		m_aDDRaceMsgSent[i] = true;
+	}
+
+	// Only negotiate the visual extension if the server advertised it to us.
+	if(Client()->State() == IClient::STATE_ONLINE && in_range(m_Snap.m_LocalClientId, MAX_CLIENTS - 1) &&
+		m_Snap.m_apSpinCrosshairs[m_Snap.m_LocalClientId])
+	{
+		for(int i = 0; i < NUM_DUMMIES; ++i)
+		{
+			if(i == IClient::CONN_DUMMY && !Client()->DummyConnected())
+				continue;
+			const int Speed = g_Config.m_TcSpinCrosshair && i == g_Config.m_ClDummy ? g_Config.m_TcSpinCrosshairSpeed : 0;
+			if(m_aSentSpinSpeed[i] == Speed)
+				continue;
+			CNetMsg_Cl_SpinCrosshair Msg;
+			Msg.m_Rpm = Speed;
+			CMsgPacker Packer(&Msg);
+			Msg.Pack(&Packer);
+			Client()->SendMsg(i, &Packer, MSGFLAG_VITAL);
+			m_aSentSpinSpeed[i] = Speed;
+		}
 	}
 
 	if(m_Snap.m_SpecInfo.m_Active && m_MultiViewActivated)
@@ -4071,6 +4097,17 @@ void CGameClient::UpdatePrediction()
 	m_GameWorld.NetObjEnd();
 }
 
+std::optional<float> CGameClient::GetSpinAngle(int ClientId) const
+{
+	if(!in_range(ClientId, MAX_CLIENTS - 1) || ClientId == m_Snap.m_LocalClientId)
+		return std::nullopt;
+	const auto *pSpin = m_Snap.m_apSpinCrosshairs[ClientId];
+	if(!pSpin || pSpin->m_Rpm <= 0)
+		return std::nullopt;
+	const int Conn = g_Config.m_ClDummy;
+	return SpinAngle(*pSpin, Client()->PrevGameTick(Conn), Client()->GameTickTime(Conn) * Client()->GameTickSpeed());
+}
+
 void CGameClient::UpdateSpectatorCursor()
 {
 	int CursorOwnerId = m_Snap.m_LocalClientId;
@@ -4110,7 +4147,12 @@ void CGameClient::UpdateSpectatorCursor()
 
 	const vec2 Target = vec2(CharInfo.m_ExtendedData.m_TargetX, CharInfo.m_ExtendedData.m_TargetY);
 
-	if(IsDemoPlaybackPaused())
+	if(const auto Spin = GetSpinAngle(CursorOwnerId))
+	{
+		m_CursorInfo.m_NumSamples = 0;
+		m_CursorInfo.m_Target = direction(*Spin) * 300.0f;
+	}
+	else if(IsDemoPlaybackPaused())
 	{
 		m_CursorInfo.m_CursorOwnerId = -1;
 		m_CursorInfo.m_NumSamples = 0;

@@ -359,8 +359,11 @@ int CControls::SnapInput(int *pData)
 
 	const auto &Input = m_aInputData[g_Config.m_ClDummy];
 	auto &LastInput = m_aLastData[g_Config.m_ClDummy];
+	// Compatible servers handle the effect separately, so all input stays unmodified.
+	const auto &Snap = GameClient()->m_Snap;
 	const bool Spin = g_Config.m_TcSpinCrosshair && (Input.m_PlayerFlags & PLAYERFLAG_PLAYING) &&
-			  GameClient()->m_Snap.m_pLocalCharacter && !GameClient()->m_Snap.m_SpecInfo.m_Active;
+		Snap.m_pLocalCharacter && !Snap.m_SpecInfo.m_Active && in_range(Snap.m_LocalClientId, MAX_CLIENTS - 1) &&
+		!Snap.m_apSpinCrosshairs[Snap.m_LocalClientId];
 	// A press and release can both occur between two input snapshots.
 	const bool UsingWeapon = (Input.m_Fire & 1) || Input.m_Fire != LastInput.m_Fire || Input.m_Hook;
 	LastInput = Input;

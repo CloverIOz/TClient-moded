@@ -171,7 +171,7 @@ private:
 
 	// DDRace
 
-	void SnapCharacter(int SnappingClient, int MapId);
+	void SnapCharacter(int SnappingClient, int MapId, bool Spin, float DisplayAngle);
 	static bool IsSwitchActiveCb(unsigned char Number, void *pUser);
 	void SetTimeCheckpoint(int TimeCheckpoint);
 	void HandleTiles(int Index);
