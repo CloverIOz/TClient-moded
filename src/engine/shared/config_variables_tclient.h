@@ -275,6 +275,10 @@ MACRO_CONFIG_INT(TcDiscordRPC, tc_discord_rpc, 1, 0, 1, CFGFLAG_CLIENT | CFGFLAG
 
 MACRO_CONFIG_INT(TcShowLocalTimeSeconds, tc_show_local_time_seconds, 1, 0, 1, CFGFLAG_CLIENT | CFGFLAG_SAVE, "Show local time in seconds")
 
+// TClientModed
+MACRO_CONFIG_INT(TcSpinCrosshair, tc_spin_crosshair, 0, 0, 1, CFGFLAG_CLIENT | CFGFLAG_SAVE, "Rotate the aim shown to other players when not firing or hooking")
+MACRO_CONFIG_INT(TcSpinCrosshairSpeed, tc_spin_crosshair_speed, 60, 10, 300, CFGFLAG_CLIENT | CFGFLAG_SAVE, "SpinCrosshair speed in revolutions per minute")
+
 // Configs tab UI
 MACRO_CONFIG_INT(TcUiShowDDNet, tc_ui_show_ddnet, 0, 0, 1, CFGFLAG_CLIENT | CFGFLAG_SAVE, "Show DDNet domain in Configs tab")
 MACRO_CONFIG_INT(TcUiShowTClient, tc_ui_show_tclient, 1, 0, 1, CFGFLAG_CLIENT | CFGFLAG_SAVE, "Show TClient domain in Configs tab")

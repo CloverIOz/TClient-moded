@@ -39,6 +39,7 @@ void CControls::OnReset()
 		AmmoCount = 0;
 
 	m_LastSendTime = 0;
+	m_SpinAngle = 0.0f;
 }
 
 void CControls::ResetInput(int Dummy)
@@ -356,15 +357,33 @@ int CControls::SnapInput(int *pData)
 		Send = Send || (GameClient()->m_Snap.m_pLocalCharacter && GameClient()->m_Snap.m_pLocalCharacter->m_Weapon == WEAPON_NINJA && (m_aInputData[g_Config.m_ClDummy].m_Direction || m_aInputData[g_Config.m_ClDummy].m_Jump || m_aInputData[g_Config.m_ClDummy].m_Hook));
 	}
 
-	// copy and return size
-	m_aLastData[g_Config.m_ClDummy] = m_aInputData[g_Config.m_ClDummy];
+	const auto &Input = m_aInputData[g_Config.m_ClDummy];
+	auto &LastInput = m_aLastData[g_Config.m_ClDummy];
+	const bool Spin = g_Config.m_TcSpinCrosshair && (Input.m_PlayerFlags & PLAYERFLAG_PLAYING) &&
+			  GameClient()->m_Snap.m_pLocalCharacter && !GameClient()->m_Snap.m_SpecInfo.m_Active;
+	// A press and release can both occur between two input snapshots.
+	const bool UsingWeapon = (Input.m_Fire & 1) || Input.m_Fire != LastInput.m_Fire || Input.m_Hook;
+	LastInput = Input;
 
-	if(!Send)
+	if(!Send && (!Spin || UsingWeapon))
 		return 0;
 
-	m_LastSendTime = time_get();
-	mem_copy(pData, &m_aInputData[g_Config.m_ClDummy], sizeof(m_aInputData[0]));
-	return sizeof(m_aInputData[0]);
+	// Only rotate the outgoing copy. The local cursor and dummy keep the real aim.
+	CNetObj_PlayerInput Outgoing = Input;
+	const int64_t Now = time_get();
+	if(Spin)
+	{
+		const float Seconds = m_LastSendTime ? static_cast<float>(Now - m_LastSendTime) / time_freq() : 0.0f;
+		m_SpinAngle = std::fmod(m_SpinAngle + Seconds * g_Config.m_TcSpinCrosshairSpeed * (2.0f * pi / 60.0f), 2.0f * pi);
+		if(!UsingWeapon)
+		{
+			Outgoing.m_TargetX = round_to_int(300.0f * std::cos(m_SpinAngle));
+			Outgoing.m_TargetY = round_to_int(300.0f * std::sin(m_SpinAngle));
+		}
+	}
+	m_LastSendTime = Now;
+	mem_copy(pData, &Outgoing, sizeof(Outgoing));
+	return sizeof(Outgoing);
 }
 
 void CControls::OnRender()

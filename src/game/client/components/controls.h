@@ -61,6 +61,8 @@ public:
 	bool CheckNewInput();
 
 private:
+	float m_SpinAngle = 0.0f;
+
 	static void ConKeyInputState(IConsole::IResult *pResult, void *pUserData);
 	static void ConKeyInputCounter(IConsole::IResult *pResult, void *pUserData);
 	static void ConKeyInputSet(IConsole::IResult *pResult, void *pUserData);

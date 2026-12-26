@@ -14,6 +14,8 @@
 #include <game/client/ui.h>
 #include <game/localization.h>
 
+#include <algorithm>
+
 void CMenus::SetNeedSendInfo()
 {
 	if(m_Dummy)
@@ -71,26 +73,47 @@ void CMenus::RenderSettings(CUIRect MainView)
 
 	// Reserve room for the expanded list so the toggle stays under the cursor.
 	const float RowHeight = TabBar.h / std::size(aTabs);
+	const float Step = Client()->RenderFrameTime() / 0.22f;
+	m_ModedExpandProgress = std::clamp(m_ModedExpandProgress + (m_ModedExpanded ? Step : -Step), 0.0f, 1.0f);
+	const float Slide = m_ModedExpandProgress * m_ModedExpandProgress * (3.0f - 2.0f * m_ModedExpandProgress);
+	CUIRect SubTabs;
 	for(const auto &Tab : aTabs)
 	{
 		const int Id = Tab.m_Id;
-		if(IsModedPage(Id) && !m_ModedExpanded)
+		const bool SubTab = IsModedPage(Id);
+		if(SubTab && Slide <= 0.0f)
 			continue;
 
-		TabBar.HSplitTop(RowHeight, &Button, &TabBar);
+		if(Id == SETTINGS_MODED_VISUAL)
+		{
+			// Slide the fixed-size buttons out from behind the parent as one group.
+			const float FullHeight = RowHeight * (SETTINGS_MODED_OTHER - SETTINGS_MODED_VISUAL + 1);
+			CUIRect Visible;
+			TabBar.HSplitTop(FullHeight * Slide, &Visible, &TabBar);
+			SubTabs = Visible;
+			SubTabs.y -= FullHeight - Visible.h;
+			SubTabs.h = FullHeight;
+			Visible.w += m_aAnimatorsSettingsTab[Id].m_WOffset;
+			Ui()->ClipEnable(&Visible);
+		}
+		CUIRect &Rows = SubTab ? SubTabs : TabBar;
+		Rows.HSplitTop(RowHeight, &Button, &Rows);
 		Button.HMargin(3.0f, &Button);
-		if(IsModedPage(Id))
+		if(SubTab)
 			Button.VSplitLeft(12.0f, nullptr, &Button);
 
 		const bool Toggle = Id == SETTINGS_MODED_TOGGLE;
 		const bool Selected = Toggle ? !m_ModedExpanded && IsModedPage(g_Config.m_UiSettingsPage) : g_Config.m_UiSettingsPage == Id;
-		if(DoButton_MenuTab(&s_aTabButtons[Id], Tab.m_pLabel, Selected, &Button, IGraphics::CORNER_R, &m_aAnimatorsSettingsTab[Id]))
+		const int Corners = SubTab ? IGraphics::CORNER_ALL : IGraphics::CORNER_R;
+		if(DoButton_MenuTab(&s_aTabButtons[Id], Tab.m_pLabel, Selected, &Button, Corners, &m_aAnimatorsSettingsTab[Id]))
 		{
 			if(Toggle)
 				m_ModedExpanded = !m_ModedExpanded;
 			else
 				g_Config.m_UiSettingsPage = Id;
 		}
+		if(Id == SETTINGS_MODED_OTHER)
+			Ui()->ClipDisable();
 	}
 
 	if(g_Config.m_UiSettingsPage == SETTINGS_LANGUAGE)
@@ -154,7 +177,26 @@ void CMenus::RenderSettings(CUIRect MainView)
 	else if(IsModedPage(g_Config.m_UiSettingsPage))
 	{
 		GameClient()->m_MenuBackground.ChangePosition(CMenuBackground::POS_SETTINGS_LANGUAGE);
-		// Each subpage has its own saved ID and starts with an empty settings panel.
+		if(g_Config.m_UiSettingsPage == SETTINGS_MODED_VISUAL)
+		{
+			MainView.HSplitTop(30.0f, &Button, &MainView);
+			Ui()->DoLabel(&Button, "Визуал", 20.0f, TEXTALIGN_ML);
+			MainView.HSplitTop(5.0f, nullptr, &MainView);
+			MainView.HSplitTop(20.0f, &Button, &MainView);
+			if(DoButton_CheckBox(&g_Config.m_TcSpinCrosshair, "SpinCrosshair", g_Config.m_TcSpinCrosshair, &Button))
+				g_Config.m_TcSpinCrosshair ^= 1;
+
+			MainView.HSplitTop(5.0f, nullptr, &MainView);
+			MainView.HSplitTop(20.0f, &Button, &MainView);
+			Button.w = std::min(Button.w, 440.0f);
+			Ui()->DoScrollbarOption(&g_Config.m_TcSpinCrosshairSpeed, &g_Config.m_TcSpinCrosshairSpeed, &Button, "Скорость", 10, 300, &CUi::ms_LinearScrollbarScale, 0, " об/мин");
+
+			MainView.HSplitTop(8.0f, nullptr, &MainView);
+			MainView.HSplitTop(18.0f, &Button, nullptr);
+			SLabelProperties Hint;
+			Hint.SetColor(ColorRGBA(1.0f, 1.0f, 1.0f, 0.75f));
+			Ui()->DoLabel(&Button, "Вращение видят другие игроки. При стрельбе и хуке используется твой прицел.", 13.0f, TEXTALIGN_ML, Hint);
+		}
 	}
 	else if(g_Config.m_UiSettingsPage == SETTINGS_PROFILES) // TClient
 	{
