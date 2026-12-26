@@ -721,6 +721,11 @@ public:
 		SETTINGS_PROFILES, // TClient
 		SETTINGS_CONFIGS, // TClient
 		SETTINGS_CREDITS,
+		// Keep the existing ui_settings_page values stable.
+		SETTINGS_MODED_VISUAL,
+		SETTINGS_MODED_GAMEPLAY,
+		SETTINGS_MODED_OTHER,
+		SETTINGS_MODED_TOGGLE,
 		SETTINGS_LENGTH,
 	};
 
@@ -758,6 +763,7 @@ public:
 	SUIAnimator m_aAnimatorsBigPage[BIG_TAB_LENGTH];
 	SUIAnimator m_aAnimatorsSmallPage[SMALL_TAB_LENGTH];
 	SUIAnimator m_aAnimatorsSettingsTab[SETTINGS_LENGTH];
+	bool m_ModedExpanded = false;
 
 	// DDRace
 	int DoButton_CheckBox_Tristate(const void *pId, const char *pText, TRISTATE Checked, const CUIRect *pRect);

@@ -40,29 +40,57 @@ void CMenus::RenderSettings(CUIRect MainView)
 	TabBar.HSplitTop(50.0f, &Button, &TabBar);
 	Button.Draw(ms_ColorTabbarActive, IGraphics::CORNER_BR, 10.0f);
 
-	const char *apTabs[SETTINGS_LENGTH] = {
-		Localize("Language"),
-		Localize("General"),
-		Localize("Player"),
-		Client()->IsSixup() ? "Tee 0.7" : Localize("Tee"),
-		Localize("Appearance"),
-		Localize("Controls"),
-		Localize("Graphics"),
-		Localize("Sound"),
-		Localize("DDNet"),
-		Localize("Assets"),
-		TCLocalize("TClient"), // TClient
-		Localize("Profiles"), // TClient
-		Localize("Configs"), // TClient
-		Localize("Credits")};
-	static CButtonContainer s_aTabButtons[SETTINGS_LENGTH];
-
-	for(int i = 0; i < SETTINGS_LENGTH; i++)
+	struct SSettingsTab
 	{
-		TabBar.HSplitTop(10.0f, nullptr, &TabBar);
-		TabBar.HSplitTop(26.0f, &Button, &TabBar);
-		if(DoButton_MenuTab(&s_aTabButtons[i], apTabs[i], g_Config.m_UiSettingsPage == i, &Button, IGraphics::CORNER_R, &m_aAnimatorsSettingsTab[i]))
-			g_Config.m_UiSettingsPage = i;
+		int m_Id;
+		const char *m_pLabel;
+	};
+	const SSettingsTab aTabs[] = {
+		{SETTINGS_LANGUAGE, Localize("Language")},
+		{SETTINGS_GENERAL, Localize("General")},
+		{SETTINGS_PLAYER, Localize("Player")},
+		{SETTINGS_TEE, Client()->IsSixup() ? "Tee 0.7" : Localize("Tee")},
+		{SETTINGS_APPEARANCE, Localize("Appearance")},
+		{SETTINGS_CONTROLS, Localize("Controls")},
+		{SETTINGS_GRAPHICS, Localize("Graphics")},
+		{SETTINGS_SOUND, Localize("Sound")},
+		{SETTINGS_DDNET, Localize("DDNet")},
+		{SETTINGS_ASSETS, Localize("Assets")},
+		{SETTINGS_TCLIENT, TCLocalize("TClient")},
+		{SETTINGS_MODED_TOGGLE, "TClientModed"},
+		{SETTINGS_MODED_VISUAL, "Визуал"},
+		{SETTINGS_MODED_GAMEPLAY, "Геймплей"},
+		{SETTINGS_MODED_OTHER, "Другое"},
+		{SETTINGS_PROFILES, Localize("Profiles")},
+		{SETTINGS_CONFIGS, Localize("Configs")},
+		{SETTINGS_CREDITS, Localize("Credits")}};
+	static CButtonContainer s_aTabButtons[SETTINGS_LENGTH];
+	const auto IsModedPage = [](int Page) {
+		return Page >= SETTINGS_MODED_VISUAL && Page <= SETTINGS_MODED_OTHER;
+	};
+
+	// Reserve room for the expanded list so the toggle stays under the cursor.
+	const float RowHeight = TabBar.h / std::size(aTabs);
+	for(const auto &Tab : aTabs)
+	{
+		const int Id = Tab.m_Id;
+		if(IsModedPage(Id) && !m_ModedExpanded)
+			continue;
+
+		TabBar.HSplitTop(RowHeight, &Button, &TabBar);
+		Button.HMargin(3.0f, &Button);
+		if(IsModedPage(Id))
+			Button.VSplitLeft(12.0f, nullptr, &Button);
+
+		const bool Toggle = Id == SETTINGS_MODED_TOGGLE;
+		const bool Selected = Toggle ? !m_ModedExpanded && IsModedPage(g_Config.m_UiSettingsPage) : g_Config.m_UiSettingsPage == Id;
+		if(DoButton_MenuTab(&s_aTabButtons[Id], Tab.m_pLabel, Selected, &Button, IGraphics::CORNER_R, &m_aAnimatorsSettingsTab[Id]))
+		{
+			if(Toggle)
+				m_ModedExpanded = !m_ModedExpanded;
+			else
+				g_Config.m_UiSettingsPage = Id;
+		}
 	}
 
 	if(g_Config.m_UiSettingsPage == SETTINGS_LANGUAGE)
@@ -122,6 +150,11 @@ void CMenus::RenderSettings(CUIRect MainView)
 	{
 		GameClient()->m_MenuBackground.ChangePosition(CMenuBackground::POS_SETTINGS_LANGUAGE);
 		RenderSettingsTClient(MainView);
+	}
+	else if(IsModedPage(g_Config.m_UiSettingsPage))
+	{
+		GameClient()->m_MenuBackground.ChangePosition(CMenuBackground::POS_SETTINGS_LANGUAGE);
+		// Each subpage has its own saved ID and starts with an empty settings panel.
 	}
 	else if(g_Config.m_UiSettingsPage == SETTINGS_PROFILES) // TClient
 	{

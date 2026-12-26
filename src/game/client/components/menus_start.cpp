@@ -159,6 +159,12 @@ void CMenusStart::RenderStartMenu(CUIRect MainView)
 	CUIRect TClientVersion;
 	MainView.HSplitTop(15.0f, &TClientVersion, &MainView);
 	TClientVersion.VSplitRight(40.0f, &TClientVersion, nullptr);
+	CUIRect Signature;
+	TClientVersion.VSplitLeft(30.0f, nullptr, &Signature);
+	SLabelProperties SignatureProps;
+	SignatureProps.SetColor(ColorRGBA(1.0f, 1.0f, 1.0f, 0.8f));
+	Ui()->DoLabel(&Signature, "By.Sqoin", 13.0f, TEXTALIGN_ML, SignatureProps);
+
 	char aTBuf[64];
 	str_format(aTBuf, sizeof(aTBuf), CLIENT_NAME " %s", CLIENT_RELEASE_VERSION);
 	Ui()->DoLabel(&TClientVersion, aTBuf, 14.0f, TEXTALIGN_MR);
