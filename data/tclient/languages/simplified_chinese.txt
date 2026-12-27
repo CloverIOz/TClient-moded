@@ -684,9 +684,6 @@ Show mini vote HUD
 Show the pet
 == 显示宠物
 
-Translated text hidden due to streamer mode
-== 由于主播模式，隐藏翻译文本
-
 Vertical Position
 == 垂直位置
 
@@ -727,9 +724,6 @@ Cute:
 
 Lenny:
 == Lenny:
-
-Translate:
-== 翻译：
 
 Mute:
 == 禁言：
@@ -783,9 +777,6 @@ Remove [group] [name]:
 Remove [group] [clan]:
 == 删除 [组名] [战队名] [原因]
 
-Translate ID:
-== 翻译ID:
-
 Bind Wheel
 == 绑定轮盘
 
@@ -824,14 +815,6 @@ Screen center line width
 
 Overwrite clan even if empty
 == 即使战队为空也覆盖
-
-[translate]
-%s translating to %s
-== %s 翻译为 %s
-
-[translate]
-%s to %s failed: %s
-== %s 翻译到 %s 失败: %s
 
 Auto execute
 == 自动执行

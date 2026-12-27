@@ -18,16 +18,6 @@
 
 #include <vector>
 
-class CTranslateResponse
-{
-public:
-	bool m_Error = false;
-	bool m_Shown = true;
-	bool m_Pending = false;
-	char m_Text[1024] = "";
-	char m_Language[16] = "";
-};
-
 constexpr auto SAVES_FILE = "ddnet-saves.txt";
 
 class CChat : public CComponent
@@ -71,27 +61,8 @@ class CChat : public CComponent
 		float m_TextYOffset;
 
 		int m_TimesRepeated;
-
-		std::shared_ptr<CTranslateResponse> m_pTranslateResponse;
 	};
 
-	// Chat uses a 300-unit coordinate system independent of the menu scale.
-	struct STranslatePanel
-	{
-		bool m_Open = false;
-		int m_List = -1;
-		int m_Scroll = 0;
-		int64_t m_OpenedAt = 0;
-		int64_t m_ListOpenedAt = 0;
-		int64_t m_HoverTime = 0;
-		const char *m_pHint = nullptr;
-		vec2 m_Pos = vec2(0, 0);
-		std::optional<vec2> m_Click;
-		float m_aFill[4] = {};
-	};
-	STranslatePanel m_Panel;
-	void RenderTranslatePanel(float Width, float InputY);
-	void RenderGlobe(const CUIRect &Rect, bool Selected, bool Hovered);
 	void InvalidateLine(CLine &Line);
 	int64_t m_OpenedAt = 0;
 	char m_aPreviousInput[MAX_CHAT_LENGTH] = {};
@@ -200,7 +171,6 @@ class CChat : public CComponent
 	void StoreSave(const char *pText);
 
 	friend class CBindChat;
-	friend class CTranslate;
 	friend class CTClient;
 
 public:
@@ -226,7 +196,6 @@ public:
 	void OnRelease() override;
 	void OnMessage(int MsgType, void *pRawMsg) override;
 	bool OnInput(const IInput::CEvent &Event) override;
-	bool OnCursorMove(float x, float y, IInput::ECursorType CursorType) override;
 	void OnInit() override;
 
 	void RebuildChat();
@@ -256,7 +225,6 @@ public:
 	// between sent messages.
 	//
 	// It uses team or public chat depending on m_Mode.
-	bool CanQueueChat() const { return m_PendingChatCounter < 3; }
 	void SendChatQueued(const char *pLine, int Team = -1);
 };
 #endif

@@ -46,8 +46,6 @@ decltype(CBindChat::BIND_DEFAULTS) CBindChat::BIND_DEFAULTS = {
 					   {TCLocalizable("Remove [group] [clan]:"), {"!delclan", "remove_war_clan"}},
 				   }},
 	{TCLocalizable("Other"), {
-					 {TCLocalizable("Translate:"), {"!translate", "translate"}},
-					 {TCLocalizable("Translate ID:"), {"!translateid", "translate_id"}},
 					 {TCLocalizable("Mute:"), {"!mute", "add_foe"}},
 					 {TCLocalizable("Unmute:"), {"!unmute", "remove_foe"}},
 				 }},

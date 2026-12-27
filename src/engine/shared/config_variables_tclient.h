@@ -227,15 +227,6 @@ MACRO_CONFIG_INT(TcBgDrawMaxItems, tc_bg_draw_max_items, 128, 0, 2048, CFGFLAG_C
 MACRO_CONFIG_COL(TcBgDrawColor, tc_bg_draw_color, 14024576, CFGFLAG_CLIENT | CFGFLAG_SAVE, "Color of background draw strokes")
 MACRO_CONFIG_INT(TcBgDrawAutoSaveLoad, tc_bg_draw_auto_save_load, 1, 0, 1, CFGFLAG_CLIENT | CFGFLAG_SAVE, "Automatically save and load background drawings")
 
-// Translate
-MACRO_CONFIG_STR(TcTranslateBackend, tc_translate_backend, 32, "google", CFGFLAG_CLIENT | CFGFLAG_SAVE, "Translate backend to use (google, libretranslate)")
-MACRO_CONFIG_STR(TcTranslateTarget, tc_translate_target, 16, "ru", CFGFLAG_CLIENT | CFGFLAG_SAVE, "Translate target language (must be 2 character ISO 639 code)")
-MACRO_CONFIG_STR(TcTranslateEndpoint, tc_translate_endpoint, 256, "", CFGFLAG_CLIENT | CFGFLAG_SAVE, "For backends which need it, endpoint to use (must be https)")
-MACRO_CONFIG_STR(TcTranslateKey, tc_translate_key, 256, "", CFGFLAG_CLIENT | CFGFLAG_SAVE, "For backends which need it, api key to use")
-MACRO_CONFIG_INT(TcTranslateAuto, tc_translate_auto, 0, 0, 1, CFGFLAG_CLIENT | CFGFLAG_SAVE, "Automatically translate incoming messages")
-MACRO_CONFIG_INT(TcTranslateOutgoing, tc_translate_outgoing, 0, 0, 1, CFGFLAG_CLIENT | CFGFLAG_SAVE, "Translate your own outgoing chat messages into another language before sending them")
-MACRO_CONFIG_STR(TcTranslateOutgoingTarget, tc_translate_outgoing_target, 16, "en", CFGFLAG_CLIENT | CFGFLAG_SAVE, "Language to translate your outgoing messages into (must be 2 character ISO 639 code)")
-
 // Animations
 MACRO_CONFIG_INT(TcAnimateWheelTime, tc_animate_wheel_time, 80, 0, 1000, CFGFLAG_CLIENT | CFGFLAG_SAVE, "Duration of emote and bind wheel animations, in milliseconds (0 == no animation, 1000 = 1 second)")
 
@@ -276,7 +267,8 @@ MACRO_CONFIG_INT(TcDiscordRPC, tc_discord_rpc, 1, 0, 1, CFGFLAG_CLIENT | CFGFLAG
 MACRO_CONFIG_INT(TcShowLocalTimeSeconds, tc_show_local_time_seconds, 1, 0, 1, CFGFLAG_CLIENT | CFGFLAG_SAVE, "Show local time in seconds")
 
 // TClientModed
-MACRO_CONFIG_INT(TcAnonymousSkin, tc_anonymous_skin, 0, 0, 1, CFGFLAG_CLIENT | CFGFLAG_SAVE, "Choose a vanilla skin for the main player on connection")
+MACRO_CONFIG_INT(TcAnonymousSkin, tc_anonymous_skin, 0, 0, 1, CFGFLAG_CLIENT | CFGFLAG_SAVE, "Rotate vanilla skins for the main player")
+MACRO_CONFIG_INT(TcAnonymousInterval, tc_anonymous_interval, 30, 10, 600, CFGFLAG_CLIENT | CFGFLAG_SAVE, "Minimum seconds between automatic skin changes")
 MACRO_CONFIG_INT(TcAnonymousMask, tc_anonymous_mask, 65535, 1, 65535, CFGFLAG_CLIENT | CFGFLAG_SAVE, "Allowed vanilla skins for Anonymous skin")
 MACRO_CONFIG_INT(TcReverseLook, tc_reverse_look, 0, 0, 1, CFGFLAG_CLIENT | CFGFLAG_SAVE, "Reverse the tee gaze while preserving weapon and hook aim")
 MACRO_CONFIG_INT(TcSpinCrosshair, tc_spin_crosshair, 0, 0, 1, CFGFLAG_CLIENT | CFGFLAG_SAVE, "Rotate the aim shown to other players")
@@ -301,10 +293,6 @@ MACRO_CONFIG_INT(TcAnimChatOpen, tc_anim_chat_open, 0, 0, 1, CFGFLAG_CLIENT | CF
 MACRO_CONFIG_INT(TcAnimChatOpenMs, tc_anim_chat_open_ms, 220, 30, 1000, CFGFLAG_CLIENT | CFGFLAG_SAVE, "Chat opening time in milliseconds")
 MACRO_CONFIG_INT(TcAnimChatTyping, tc_anim_chat_typing, 0, 0, 1, CFGFLAG_CLIENT | CFGFLAG_SAVE, "Fade in typed characters")
 MACRO_CONFIG_INT(TcAnimChatTypingMs, tc_anim_chat_typing_ms, 180, 30, 1000, CFGFLAG_CLIENT | CFGFLAG_SAVE, "Typing animation time in milliseconds")
-MACRO_CONFIG_STR(TcTranslateSource, tc_translate_source, 16, "auto", CFGFLAG_CLIENT | CFGFLAG_SAVE, "Source language of incoming chat messages")
-MACRO_CONFIG_STR(TcTranslateOutgoingSource, tc_translate_outgoing_source, 16, "auto", CFGFLAG_CLIENT | CFGFLAG_SAVE, "Source language of outgoing chat messages")
-MACRO_CONFIG_INT(TcTranslateCasual, tc_translate_casual, 0, 0, 1, CFGFLAG_CLIENT | CFGFLAG_SAVE, "Use common chat abbreviations in translated outgoing messages")
-MACRO_CONFIG_INT(TcTranslateStripPunctuation, tc_translate_strip_punctuation, 0, 0, 1, CFGFLAG_CLIENT | CFGFLAG_SAVE, "Remove sentence punctuation in translated outgoing messages")
 
 // TClientModed visual settings, adapted from BestClient (BestProject Team, 2026).
 MACRO_CONFIG_INT(TcSharedGunpacks, tc_shared_gunpacks, 0, 0, 1, CFGFLAG_CLIENT | CFGFLAG_SAVE, "Share your game skin and show other players' shared weapons and hooks")

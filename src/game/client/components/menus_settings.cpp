@@ -268,11 +268,8 @@ void CMenus::RenderSettings(CUIRect MainView)
 			CUIRect Gear;
 			Button.VSplitRight(26.0f, &Button, &Gear);
 			if(DoButton_CheckBox(&g_Config.m_TcAnonymousSkin, "Anonymous skin", g_Config.m_TcAnonymousSkin, &Button))
-			{
 				g_Config.m_TcAnonymousSkin ^= 1;
-				m_NeedSendinfo = true;
-			}
-			GameClient()->m_Tooltips.DoToolTip(&g_Config.m_TcAnonymousSkin, &Button, "Случайный ванильный скин при подключении. Меняет только внешность основного игрока, не скрывает имя.", 270.0f);
+			GameClient()->m_Tooltips.DoToolTip(&g_Config.m_TcAnonymousSkin, &Button, "Во время игры меняет скин основного игрока по таймеру. Ник и скин дамми остаются прежними.", 270.0f);
 			static bool s_ShowSkins = false;
 			static CButtonContainer s_Gear;
 			TextRender()->SetFontPreset(EFontPreset::ICON_FONT);
@@ -280,6 +277,10 @@ void CMenus::RenderSettings(CUIRect MainView)
 				s_ShowSkins = !s_ShowSkins;
 			GameClient()->m_Tooltips.DoToolTip(&s_Gear, &Gear, "Открыть или закрыть список разрешённых скинов.", 240.0f);
 			TextRender()->SetFontPreset(EFontPreset::DEFAULT_FONT);
+			MainView.HSplitTop(5.0f, nullptr, &MainView);
+			MainView.HSplitTop(20.0f, &Button, &MainView);
+			Ui()->DoScrollbarOption(&g_Config.m_TcAnonymousInterval, &g_Config.m_TcAnonymousInterval, &Button, "Интервал смены", 10, 600, &CUi::ms_LinearScrollbarScale, 0, " с");
+			GameClient()->m_Tooltips.DoToolTip(&g_Config.m_TcAnonymousInterval, &Button, "Минимальная пауза между сменами. Выберите хотя бы два скина для чередования.", 270.0f);
 			if(s_ShowSkins)
 			{
 				static int s_aSkinIds[CSkins::NUM_PLAYER_SKINS];
@@ -307,11 +308,7 @@ void CMenus::RenderSettings(CUIRect MainView)
 					const int Bit = 1 << i;
 					GameClient()->m_Tooltips.DoToolTip(&s_aSkinIds[i], &Check, "Отметьте скины для случайного выбора. Оставьте хотя бы один.", 225.0f);
 					if(DoButton_CheckBox(&s_aSkinIds[i], "", (g_Config.m_TcAnonymousMask & Bit) != 0, &Check) && g_Config.m_TcAnonymousMask != Bit)
-					{
 						g_Config.m_TcAnonymousMask ^= Bit;
-						if(g_Config.m_TcAnonymousSkin)
-							m_NeedSendinfo = true;
-					}
 				}
 			}
 		}

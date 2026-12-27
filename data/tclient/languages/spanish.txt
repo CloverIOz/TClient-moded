@@ -635,9 +635,6 @@ Remove [group] [name]:
 Remove [group] [clan]:
 == Quitar [grupo] [clan]
 
-Translated text hidden due to streamer mode
-== 
-
 (On Latest)
 == 
 
@@ -700,12 +697,6 @@ Remove team name:
 == 
 
 Remove team clan:
-== 
-
-Translate:
-== 
-
-Translate ID:
 == 
 
 Unmute:
@@ -864,12 +855,4 @@ You have probably only installed the TClient DDNet.exe which is not supported, p
 == 
 
 Changing name to %s near finish
-== 
-
-[translate]
-%s translating to %s
-== 
-
-[translate]
-%s to %s failed: %s
 == 

@@ -151,7 +151,6 @@ void CGameClient::OnConsoleInit()
 					      &m_Particles.m_RenderTrailExtra,
 					      &m_Items,
 					      &m_Trails, // TClient
-					      &m_Translate, // TClient
 					      &m_Ghost,
 					      &m_TClient, // TClient (Must be before chat and players)
 					      &m_Players,
@@ -884,6 +883,7 @@ void CGameClient::OnRender()
 	// resend player and dummy info if it was filtered by server
 	if(m_aLocalIds[0] >= 0 && Client()->State() == IClient::STATE_ONLINE && !m_Menus.IsActive() && WasNewTick)
 	{
+		UpdateAnonymousSkin();
 		if(m_aCheckInfo[0] == 0)
 		{
 			if(m_pClient->IsSixup())
@@ -3695,22 +3695,47 @@ void CGameClient::SendSwitchTeam(int Team) const
 	Client()->SendPackMsgActive(&Msg, MSGFLAG_VITAL);
 }
 
+static int PickVanillaSkin(int Mask, int Previous)
+{
+	int aAllowed[CSkins::NUM_PLAYER_SKINS];
+	int Count = 0;
+	for(int i = 0; i < CSkins::NUM_PLAYER_SKINS; ++i)
+		if(i != Previous && (Mask & (1 << i)))
+			aAllowed[Count++] = i;
+	return Count ? aAllowed[rand() % Count] : Previous;
+}
+
+void CGameClient::UpdateAnonymousSkin()
+{
+	// Only called on new online ticks outside menus. Never catch up missed intervals.
+	if(g_Config.m_ClDummy || m_aCheckInfo[0] >= 0)
+		return;
+	if(!g_Config.m_TcAnonymousSkin && m_AnonymousIndex < 0)
+		return;
+	if(g_Config.m_TcAnonymousSkin && (!m_Snap.m_pLocalCharacter || m_Snap.m_SpecInfo.m_Active ||
+		IsWorldPaused() || time_get() - m_LastSkinChange < time_freq() * g_Config.m_TcAnonymousInterval))
+		return;
+
+	// Disabling restores the configured skin once. Re-enabling observes the cooldown.
+	const int Next = g_Config.m_TcAnonymousSkin ? PickVanillaSkin(g_Config.m_TcAnonymousMask, m_AnonymousIndex) : -1;
+	if(Next == m_AnonymousIndex)
+	{
+		m_LastSkinChange = time_get();
+		return;
+	}
+	m_AnonymousIndex = Next;
+	SendInfo(false);
+	// A server may reject cosmetic updates. Don't retry every second.
+	m_aCheckInfo[0] = -1;
+}
+
 const char *CGameClient::PlayerSkin()
 {
 	if(!g_Config.m_TcAnonymousSkin)
 		return g_Config.m_ClPlayerSkin;
 	if(m_AnonymousIndex < 0 || !(g_Config.m_TcAnonymousMask & (1 << m_AnonymousIndex)))
-	{
-		int aAllowed[CSkins::NUM_PLAYER_SKINS];
-		int Count = 0;
-		for(int i = 0; i < CSkins::NUM_PLAYER_SKINS; ++i)
-			if(g_Config.m_TcAnonymousMask & (1 << i))
-				aAllowed[Count++] = i;
-		if(!Count)
-			return "default";
-		m_AnonymousIndex = aAllowed[rand() % Count];
-	}
-	return CSkins::VanillaPlayerSkin(m_AnonymousIndex);
+		m_AnonymousIndex = PickVanillaSkin(g_Config.m_TcAnonymousMask, -1);
+	return m_AnonymousIndex < 0 ? "default" : CSkins::VanillaPlayerSkin(m_AnonymousIndex);
 }
 
 const CSkins7::CSkin *CGameClient::AnonymousSkin7(bool Dummy)
@@ -3811,7 +3836,8 @@ bool CGameClient::GotWantedSkin7(bool Dummy)
 
 void CGameClient::SendInfo(bool Start)
 {
-	if(Start)
+	m_LastSkinChange = time_get();
+	if(Start || !g_Config.m_TcAnonymousSkin)
 		m_AnonymousIndex = -1;
 	if(m_pClient->IsSixup())
 	{

@@ -630,9 +630,6 @@ Speed
 Colors in spectate select
 == Вибір кольорів в спостерігачах
 
-Translated text hidden due to streamer mode
-== Перекладений текст прихований через режим стримера
-
 (On Latest)
 == (Актуальна версія)
 
@@ -697,12 +694,6 @@ Remove [group] [name]:
 
 Remove [group] [clan]:
 == Прибрати клан [група] [клан]:
-
-Translate:
-== Перекласти:
-
-Translate ID:
-== Перекласти ID:
 
 Unmute:
 == Зняти мут:
@@ -814,14 +805,6 @@ Overwrite clan even if empty
 
 Changing name to %s near finish
 == Зміна імені на %s біля фінішу
-
-[translate]
-%s translating to %s
-== %s перекладає на %s
-
-[translate]
-%s to %s failed: %s
-== %s на %s не вдався: %s
 
 [bgdraw]
 No items to write
