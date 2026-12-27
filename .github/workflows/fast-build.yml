@@ -47,7 +47,8 @@ jobs:
           VERSION: ${{ secrets.VERSION }}
         shell: pwsh
         run: |
-          $extra = @()
+          # Rust std uses WaitOnAddress and WakeByAddress* from the Windows SDK.
+          $extra = @('-DCMAKE_EXE_LINKER_FLAGS:STRING=/DEFAULTLIB:Synchronization.lib')
           if ($env:SPIRV_OPT) {
             $extra += "-DSPIRV_OPTIMIZER_PROGRAM=$env:SPIRV_OPT"
           }
