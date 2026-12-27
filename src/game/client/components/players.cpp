@@ -270,7 +270,8 @@ void CPlayers::RenderHookCollLine(
 	vec2 SegmentStartPos = LineStartPos;
 
 	ColorRGBA HookCollColor = color_cast<ColorRGBA>(ColorHSLA(g_Config.m_ClHookCollColorNoColl));
-	std::vector<IGraphics::CLineItem> vLineSegments;
+	static thread_local std::vector<IGraphics::CLineItem> vLineSegments;
+	vLineSegments.clear();
 
 	const int MaxHookTicks = 5 * Client()->GameTickSpeed(); // calculating above 5 seconds is very expensive and unlikely to happen
 
@@ -442,7 +443,8 @@ void CPlayers::RenderHookCollLine(
 	Graphics()->TextureClear();
 	if(HookCollSize > 0)
 	{
-		std::vector<IGraphics::CFreeformItem> vLineQuadSegments;
+		static thread_local std::vector<IGraphics::CFreeformItem> vLineQuadSegments;
+		vLineQuadSegments.clear();
 		vLineQuadSegments.reserve(vLineSegments.size());
 
 		float LineWidth = 0.5f + (float)(HookCollSize - 1) * 0.25f;

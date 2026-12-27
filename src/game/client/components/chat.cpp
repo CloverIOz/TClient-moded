@@ -1003,7 +1003,10 @@ void CChat::OnPrepareLines(float y)
 
 	const bool IsScoreBoardOpen = GameClient()->m_Scoreboard.IsActive() && (Graphics()->ScreenAspect() > 1.7f); // only assume scoreboard when screen ratio is widescreen(something around 16:9)
 	const bool ShowLargeArea = m_Show || (m_Mode != MODE_NONE && g_Config.m_ClShowChat == 1) || g_Config.m_ClShowChat == 2;
-	const bool ForceRecreate = IsScoreBoardOpen != m_PrevScoreBoardShowed || ShowLargeArea != m_PrevShowChat;
+	// Opening chat changes the available height, not the line layout.
+	// Only the scoreboard changes wrapping. Invalidate hidden lines too.
+	if(IsScoreBoardOpen != m_PrevScoreBoardShowed)
+		RebuildChat();
 	m_PrevScoreBoardShowed = IsScoreBoardOpen;
 	m_PrevShowChat = ShowLargeArea;
 
@@ -1035,8 +1038,14 @@ void CChat::OnPrepareLines(float y)
 		if(Now > Line.m_Time + 16 * time_freq() && !m_PrevShowChat)
 			break;
 
-		if(Line.m_TextContainerIndex.Valid() && !ForceRecreate)
+		const float CachedHeight = Line.m_aYOffset[OffsetType];
+		if(CachedHeight >= 0.0f && y - CachedHeight < HeightLimit)
+			break;
+		if(Line.m_TextContainerIndex.Valid() && CachedHeight >= 0.0f)
+		{
+			y -= CachedHeight;
 			continue;
+		}
 
 		TextRender()->DeleteTextContainer(Line.m_TextContainerIndex);
 		Graphics()->DeleteQuadContainer(Line.m_QuadContainerIndex);
@@ -1322,6 +1331,8 @@ static float ChatEase(int64_t Age, int DurationMs)
 
 void CChat::UpdateTypingColors(bool Changed)
 {
+	if(!Changed && m_vTypingColors.empty())
+		return;
 	m_vTypingColors.clear();
 	if(!g_Config.m_TcAnimations || !g_Config.m_TcAnimChatTyping || Input()->HasComposition())
 		return;
@@ -1574,6 +1585,14 @@ void CChat::OnRender()
 		--m_PendingChatCounter;
 	}
 
+	// Keep the send queue running even if the last visible message expired.
+	if(!IsActive() && !m_Show && g_Config.m_ClShowChat != 2)
+	{
+		const auto &Last = m_aLines[m_CurrentLine];
+		if(!Last.m_Initialized || time() > Last.m_Time + 16 * time_freq())
+			return;
+	}
+
 	const float Height = 300.0f;
 	const float Width = Height * Graphics()->ScreenAspect();
 	Graphics()->MapScreenToSize(Width, Height);
@@ -1669,7 +1688,7 @@ void CChat::OnRender()
 
 	OnPrepareLines(y);
 
-	bool IsScoreBoardOpen = GameClient()->m_Scoreboard.IsActive() && (Graphics()->ScreenAspect() > 1.7f); // only assume scoreboard when screen ratio is widescreen(something around 16:9)
+	const bool IsScoreBoardOpen = m_PrevScoreBoardShowed;
 
 	int64_t Now = time();
 	float HeightLimit = IsScoreBoardOpen ? 180.0f : (m_PrevShowChat ? 50.0f : 200.0f);
@@ -1684,6 +1703,8 @@ void CChat::OnRender()
 		RealMsgPaddingY = 0;
 	}
 
+	const int64_t AnimationStart = g_Config.m_TcAnimations && g_Config.m_TcAnimChatMessage ?
+		Now - time_freq() * g_Config.m_TcAnimChatMessageMs / 1000 : Now;
 	CLine *pClickedLine = nullptr;
 	float Slide = 0.0f;
 	const bool Globes = IsActive() && !GameClient()->m_GameConsole.IsActive() && !GameClient()->m_Menus.IsActive();
@@ -1703,7 +1724,7 @@ void CChat::OnRender()
 
 		float Blend = Now > Line.m_Time + 14 * time_freq() && !m_PrevShowChat ? 1.0f - (Now - Line.m_Time - 14 * time_freq()) / (2.0f * time_freq()) : 1.0f;
 
-		if(g_Config.m_TcAnimations && g_Config.m_TcAnimChatMessage)
+		if(Line.m_Time > AnimationStart)
 		{
 			const float Progress = ChatEase(Now - Line.m_Time, g_Config.m_TcAnimChatMessageMs);
 			Blend *= Progress;

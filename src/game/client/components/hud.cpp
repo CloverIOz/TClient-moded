@@ -568,27 +568,24 @@ void CHud::RenderTextInfo()
 			if(m_MaxFps > 0)
 				FramesPerSecond = m_MaxFps;
 		}
-		str_format(aBuf, sizeof(aBuf), "%d", FramesPerSecond);
-
-		static float s_TextWidth0 = TextRender()->TextWidth(12.f, "0", -1, -1.0f);
-		static float s_TextWidth00 = TextRender()->TextWidth(12.f, "00", -1, -1.0f);
-		static float s_TextWidth000 = TextRender()->TextWidth(12.f, "000", -1, -1.0f);
-		static float s_TextWidth0000 = TextRender()->TextWidth(12.f, "0000", -1, -1.0f);
-		static float s_TextWidth00000 = TextRender()->TextWidth(12.f, "00000", -1, -1.0f);
-		static const float s_aTextWidth[5] = {s_TextWidth0, s_TextWidth00, s_TextWidth000, s_TextWidth0000, s_TextWidth00000};
-
-		int DigitIndex = GetDigitsIndex(FramesPerSecond, 4);
-
-		CTextCursor Cursor;
-		Cursor.SetPosition(vec2(m_Width - 10 - s_aTextWidth[DigitIndex], 5));
-		Cursor.m_FontSize = 12.0f;
-		auto OldFlags = TextRender()->GetRenderFlags();
-		TextRender()->SetRenderFlags(OldFlags | TEXT_RENDER_FLAG_ONE_TIME_USE);
-		if(m_FPSTextContainerIndex.Valid())
-			TextRender()->RecreateTextContainerSoft(m_FPSTextContainerIndex, &Cursor, aBuf);
-		else
-			TextRender()->CreateTextContainer(m_FPSTextContainerIndex, &Cursor, "0");
-		TextRender()->SetRenderFlags(OldFlags);
+		// Cache the HUD geometry like BestClient. Keep sampling every frame,
+		// but cap text uploads to ten per second on fast displays.
+		m_FpsRefresh -= Client()->RenderFrameTime();
+		if(!m_FPSTextContainerIndex.Valid() || m_LastFpsWidth != m_Width ||
+			(m_FpsRefresh <= 0.0f && FramesPerSecond != m_LastFps))
+		{
+			m_FpsRefresh = 0.1f;
+			m_LastFps = FramesPerSecond;
+			m_LastFpsWidth = m_Width;
+			str_format(aBuf, sizeof(aBuf), "%d", FramesPerSecond);
+			CTextCursor Cursor;
+			Cursor.SetPosition(vec2(m_Width - 10 - TextRender()->TextWidth(12.0f, aBuf), 5));
+			Cursor.m_FontSize = 12.0f;
+			if(m_FPSTextContainerIndex.Valid())
+				TextRender()->RecreateTextContainerSoft(m_FPSTextContainerIndex, &Cursor, aBuf);
+			else
+				TextRender()->CreateTextContainer(m_FPSTextContainerIndex, &Cursor, aBuf);
+		}
 		if(m_FPSTextContainerIndex.Valid())
 		{
 			TextRender()->RenderTextContainer(m_FPSTextContainerIndex, TextRender()->DefaultTextColor(), TextRender()->DefaultTextOutlineColor());
@@ -1676,23 +1673,6 @@ void CHud::RenderDummyActions()
 	Graphics()->RenderQuadContainerAsSprite(m_HudQuadContainerIndex, m_DummyCopyOffset, x, y);
 }
 
-inline int CHud::GetDigitsIndex(int Value, int Max)
-{
-	if(Value < 0)
-	{
-		Value *= -1;
-	}
-	int DigitsIndex = std::log10((Value ? Value : 1));
-	if(DigitsIndex > Max)
-	{
-		DigitsIndex = Max;
-	}
-	if(DigitsIndex < 0)
-	{
-		DigitsIndex = 0;
-	}
-	return DigitsIndex;
-}
 
 inline float CHud::GetMovementInformationBoxHeight()
 {

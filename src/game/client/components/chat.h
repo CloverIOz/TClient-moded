@@ -252,6 +252,7 @@ public:
 	// between sent messages.
 	//
 	// It uses team or public chat depending on m_Mode.
+	bool CanQueueChat() const { return m_PendingChatCounter < 3; }
 	void SendChatQueued(const char *pLine, int Team = -1);
 };
 #endif

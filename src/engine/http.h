@@ -126,6 +126,8 @@ public:
 	const SHA256_DIGEST &ResultSha256() const;
 
 	int StatusCode() const;
+	const char *TransportError() const { return m_pTransportError; }
+	void HideUrl() { m_HideUrl = true; }
 	std::optional<int64_t> ResultAgeSeconds() const;
 	std::optional<int64_t> ResultLastModified() const;
 
@@ -140,8 +142,12 @@ protected:
 	};
 	static const char *GetRequestType(REQUEST Type);
 
+	const char *m_pTransportError = "Network request failed";
+	bool m_HideUrl = false;
+	const char *LogUrl() const { return m_HideUrl ? "[private request]" : m_aUrl; }
+
 	// Request
-	char m_aUrl[256] = "";
+	char m_aUrl[2048] = "";
 	REQUEST m_Type = REQUEST::GET;
 	unsigned char *m_pBody = nullptr;
 	size_t m_BodyLength = 0;

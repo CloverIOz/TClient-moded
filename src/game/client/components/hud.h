@@ -82,6 +82,9 @@ class CHud : public CComponent
 	float m_FpsWindow = 0.0f;
 	float m_ShortestFrame = 1.0f;
 	int m_MaxFps = 0;
+	int m_LastFps = -1;
+	float m_LastFpsWidth = 0.0f;
+	float m_FpsRefresh = 0.0f;
 
 	void RenderBelowIndicator();
 	void RenderSpectatorCount();
@@ -141,7 +144,6 @@ private:
 	bool m_ShowFinishTime;
 
 	inline float GetMovementInformationBoxHeight();
-	inline int GetDigitsIndex(int Value, int Max);
 
 	// Quad Offsets
 	int m_aAmmoOffset[NUM_WEAPONS];

@@ -15,29 +15,17 @@
 #include <memory>
 #include <string>
 
-static void UrlEncode(const char *pText, char *pOut, size_t Length)
+// Prefer word boundaries, never cut through a UTF-8 code point.
+static size_t SplitAt(const std::string &Text, size_t Limit)
 {
-	if(Length == 0)
-		return;
-	size_t OutPos = 0;
-	for(const char *p = pText; *p && OutPos < Length - 1; ++p)
-	{
-		unsigned char c = *(const unsigned char *)p;
-		if(isalnum(c) || c == '-' || c == '_' || c == '.' || c == '~')
-		{
-			if(OutPos >= Length - 1)
-				break;
-			pOut[OutPos++] = c;
-		}
-		else
-		{
-			if(OutPos + 3 >= Length)
-				break;
-			snprintf(pOut + OutPos, 4, "%%%02X", c);
-			OutPos += 3;
-		}
-	}
-	pOut[OutPos] = '\0';
+	if(Text.size() <= Limit)
+		return Text.size();
+	const size_t Space = Text.rfind(' ', Limit);
+	if(Space != std::string::npos && Space >= Limit / 2)
+		return Space;
+	while(Limit && (Text[Limit] & 0xc0) == 0x80)
+		--Limit;
+	return Limit;
 }
 
 const char *ITranslateBackend::EncodeTarget(const char *pTarget) const
@@ -61,64 +49,80 @@ bool ITranslateBackend::CompareTargets(const char *pA, const char *pB) const
 class ITranslateBackendHttp : public ITranslateBackend
 {
 protected:
-	using ITranslateBackend::ITranslateBackend;
-	std::shared_ptr<IHttpRequest> m_pHttpRequest = nullptr;
+	IHttp &m_Http;
+	std::string m_Source, m_Target;
+	std::vector<std::string> m_vInput;
+	size_t m_Current = 0;
+	std::string m_Output;
+	std::shared_ptr<IHttpRequest> m_pHttpRequest;
 	virtual bool ParseResponse(CTranslateResponse &Out) = 0;
-	virtual bool ParseHttpError() const { return false; }
+	virtual void StartRequest() = 0;
 
-	void CreateJsonRequest(IHttp &Http, const char *pUrl, const char *pJson)
+	ITranslateBackendHttp(IHttp &Http, const char *pText, const char *pSource, const char *pTarget, const char *pName) :
+		ITranslateBackend(pName), m_Http(Http), m_Source(*pSource ? pSource : "auto"),
+		m_Target(EncodeTarget(pTarget)), m_vInput{pText}
 	{
-		auto pJsonPost = HttpPostJson(pUrl, pJson);
-		pJsonPost->LogProgress(HTTPLOG::FAILURE);
-		pJsonPost->FailOnErrorStatus(false);
-		pJsonPost->Timeout(CTimeout{4000, 8000, 500, 5});
-		pJsonPost->MaxResponseSize(65536);
-
-		m_pHttpRequest = std::move(pJsonPost);
-		Http.Run(m_pHttpRequest);
 	}
 
-	// Same as CreateHttpRequest, but POSTs pBody as a
-	// application/x-www-form-urlencoded body instead of encoding everything
-	// into the URL's query string -- keeps the URL itself short (the fixed
-	// CHttpRequest::m_aUrl buffer is 256 bytes, easily exceeded by a long
-	// chat message otherwise) and matches what the endpoint actually expects.
-	void CreateHttpRequestPost(IHttp &Http, const char *pUrl, const char *pBody)
+	void Run(std::unique_ptr<IHttpRequest> pRequest)
 	{
-		auto pPost = HttpGet(pUrl);
-		pPost->LogProgress(HTTPLOG::FAILURE);
-		pPost->FailOnErrorStatus(false);
-		pPost->Timeout(CTimeout{4000, 8000, 500, 5});
-		pPost->MaxResponseSize(65536);
-		pPost->HeaderString("Content-Type", "application/x-www-form-urlencoded");
-		pPost->Post((const unsigned char *)pBody, str_length(pBody));
-
-		m_pHttpRequest = std::move(pPost);
-		Http.Run(m_pHttpRequest);
+		pRequest->HideUrl();
+		pRequest->LogProgress(HTTPLOG::FAILURE);
+		pRequest->FailOnErrorStatus(false);
+		pRequest->Timeout(CTimeout{4000, 8000, 0, 0});
+		pRequest->MaxResponseSize(65536);
+		m_pHttpRequest = std::move(pRequest);
+		m_Http.Run(m_pHttpRequest);
 	}
 
 public:
 	std::optional<bool> Update(CTranslateResponse &Out) override
 	{
-		dbg_assert(m_pHttpRequest != nullptr, "m_pHttpRequest is nullptr");
-		if(m_pHttpRequest->State() == EHttpState::RUNNING || m_pHttpRequest->State() == EHttpState::QUEUED)
+		const EHttpState State = m_pHttpRequest->State();
+		if(State == EHttpState::RUNNING || State == EHttpState::QUEUED)
 			return std::nullopt;
-		if(m_pHttpRequest->State() == EHttpState::ABORTED)
+		if(State != EHttpState::DONE)
 		{
-			str_copy(Out.m_Text, "Aborted");
+			str_copy(Out.m_Text, State == EHttpState::ABORTED ? "Request cancelled" : m_pHttpRequest->TransportError());
 			return false;
 		}
-		if(m_pHttpRequest->State() != EHttpState::DONE)
+		const int Status = m_pHttpRequest->StatusCode();
+		auto &Input = m_vInput[m_Current];
+		if((Status == 413 || Status == 414) && Input.size() >= 8 && m_vInput.size() < 8)
 		{
-			str_copy(Out.m_Text, "Curl error, see console");
+			const size_t Cut = SplitAt(Input, Input.size() / 2);
+			std::string Rest = Input.substr(Cut + (Input[Cut] == ' '));
+			Input.resize(Cut);
+			m_vInput.insert(m_vInput.begin() + m_Current + 1, std::move(Rest));
+			StartRequest();
+			return std::nullopt;
+		}
+		if(Status != 200)
+		{
+			const char *pReason = Status == 429 ? "лимит запросов" :
+				Status == 401 || Status == 403 ? "доступ запрещён" :
+				Status == 413 || Status == 414 ? "превышен лимит сервиса" :
+				Status >= 500 ? "сбой сервиса" : "запрос отклонён";
+			str_format(Out.m_Text, sizeof(Out.m_Text), "HTTP %d (%s)", Status, pReason);
 			return false;
 		}
-		if(m_pHttpRequest->StatusCode() != 200 && !ParseHttpError())
+		if(!ParseResponse(Out))
+			return false;
+		if(!m_Output.empty())
+			m_Output += ' ';
+		m_Output += Out.m_Text;
+		if(m_Output.size() >= sizeof(Out.m_Text))
 		{
-			str_format(Out.m_Text, sizeof(Out.m_Text), "Got http code %d", m_pHttpRequest->StatusCode());
+			str_copy(Out.m_Text, "Translation exceeds 1023 bytes");
 			return false;
 		}
-		return ParseResponse(Out);
+		if(++m_Current < m_vInput.size())
+		{
+			StartRequest();
+			return std::nullopt;
+		}
+		str_copy(Out.m_Text, m_Output.c_str());
+		return true;
 	}
 	~ITranslateBackendHttp() override
 	{
@@ -213,29 +217,38 @@ protected:
 		json_value_free(pObj);
 		return Res;
 	}
-	bool ParseHttpError() const override { return true; }
+	std::string m_Endpoint;
+	std::string m_Key;
 
 public:
 	CTranslateBackendLibretranslate(IHttp &Http, const char *pText, const char *pSource, const char *pTargetLang, const char *pName) :
-		ITranslateBackendHttp(pName)
+		ITranslateBackendHttp(Http, pText, pSource, pTargetLang, pName),
+		m_Endpoint(g_Config.m_TcTranslateEndpoint[0] ? g_Config.m_TcTranslateEndpoint : "http://localhost:5000/translate"),
+		m_Key(g_Config.m_TcTranslateKey)
+	{
+		StartRequest();
+	}
+
+private:
+	void StartRequest() override
 	{
 		CJsonStringWriter Json = CJsonStringWriter();
 		Json.BeginObject();
 		Json.WriteAttribute("q");
-		Json.WriteStrValue(pText);
+		Json.WriteStrValue(m_vInput[m_Current].c_str());
 		Json.WriteAttribute("source");
-		Json.WriteStrValue(pSource);
+		Json.WriteStrValue(m_Source.c_str());
 		Json.WriteAttribute("target");
-		Json.WriteStrValue(EncodeTarget(pTargetLang));
+		Json.WriteStrValue(m_Target.c_str());
 		Json.WriteAttribute("format");
 		Json.WriteStrValue("text");
-		if(g_Config.m_TcTranslateKey[0] != '\0')
+		if(!m_Key.empty())
 		{
 			Json.WriteAttribute("api_key");
-			Json.WriteStrValue(g_Config.m_TcTranslateKey);
+			Json.WriteStrValue(m_Key.c_str());
 		}
 		Json.EndObject();
-		CreateJsonRequest(Http, g_Config.m_TcTranslateEndpoint[0] ? g_Config.m_TcTranslateEndpoint : "http://localhost:5000/translate", Json.GetOutputString().c_str());
+		Run(HttpPostJson(m_Endpoint.c_str(), Json.GetOutputString().c_str()));
 	}
 };
 
@@ -256,7 +269,7 @@ private:
 			str_copy(Out.m_Text, "Response is not JSON");
 			return false;
 		}
-		if(pObj->type != json_array || json_array_length(pObj) < 3)
+		if(pObj->type != json_array || json_array_length(pObj) < 1)
 		{
 			str_copy(Out.m_Text, "Unexpected response format");
 			return false;
@@ -287,7 +300,7 @@ private:
 			return false;
 		}
 
-		const json_value *pLanguage = json_array_get(pObj, 2);
+		const json_value *pLanguage = json_array_length(pObj) > 2 ? json_array_get(pObj, 2) : nullptr;
 		if(pLanguage && pLanguage->type == json_string)
 			str_copy(Out.m_Language, pLanguage->u.string.ptr);
 
@@ -306,18 +319,21 @@ protected:
 
 public:
 	CTranslateBackendGoogle(IHttp &Http, const char *pText, const char *pSource, const char *pTargetLang, const char *pName) :
-		ITranslateBackendHttp(pName)
+		ITranslateBackendHttp(Http, pText, pSource, pTargetLang, pName)
 	{
-		// Query params go in the POST body, not the URL -- keeps the URL
-		// itself short and fixed (see CreateHttpRequestPost) regardless of
-		// how long pText is.
-		char aBody[4096];
-		str_format(aBody, sizeof(aBody), "client=gtx&sl=%s&dt=t&tl=%s&q=", pSource, EncodeTarget(pTargetLang));
+		StartRequest();
+	}
 
-		UrlEncode(pText, aBody + strlen(aBody), sizeof(aBody) - strlen(aBody));
-
-		const char *pEndpoint = "https://translate.googleapis.com/translate_a/single";
-		CreateHttpRequestPost(Http, pEndpoint, aBody);
+private:
+	void StartRequest() override
+	{
+		char aText[MAX_CHAT_LENGTH * 3 + 1], aSource[64], aTarget[64];
+		EscapeUrl(aText, m_vInput[m_Current].c_str());
+		EscapeUrl(aSource, m_Source.c_str());
+		EscapeUrl(aTarget, m_Target.c_str());
+		char aUrl[1024];
+		str_format(aUrl, sizeof(aUrl), "https://translate.googleapis.com/translate_a/single?client=gtx&sl=%s&tl=%s&dt=t&q=%s", aSource, aTarget, aText);
+		Run(HttpGet(aUrl));
 	}
 };
 
@@ -819,29 +835,59 @@ static std::string ChatStyle(const char *pText, const char *pLang, bool Casual, 
 
 void CTranslate::OnRender()
 {
+	if(m_vJobs.empty())
+		return;
 	bool WaitingForOutgoing = false;
 	auto ForEach = [&](CTranslateJob &Job) {
 		if(Job.m_IsOutgoing)
 		{
 			if(WaitingForOutgoing)
 				return false;
-			const std::optional<bool> Done = Job.m_pBackend->Update(*Job.m_pTranslateResponse);
-			if(!Done.has_value())
+			auto &Chat = GameClient()->m_Chat;
+			if(Job.m_vParts.empty())
+			{
+				const auto Done = Job.m_pBackend->Update(*Job.m_pTranslateResponse);
+				if(!Done.has_value())
+				{
+					WaitingForOutgoing = true;
+					return false;
+				}
+				const char *pFailure = *Done ? nullptr : Job.m_pTranslateResponse->m_Text;
+				if(*Done)
+				{
+					std::string Result = ChatStyle(Job.m_pTranslateResponse->m_Text, Job.m_aTarget, Job.m_Casual, Job.m_Strip);
+					while(!Result.empty())
+					{
+						const size_t Cut = SplitAt(Result, MAX_CHAT_LENGTH - 1);
+						std::string Part = Result.substr(0, Cut);
+						Result.erase(0, Cut);
+						const char *pStart = str_utf8_skip_whitespaces(Part.c_str());
+						if(*pStart == '/')
+						{
+							pFailure = "перевод похож на команду";
+							break;
+						}
+						if(*pStart)
+							Job.m_vParts.emplace_back(pStart);
+					}
+					if(!pFailure && Job.m_vParts.empty())
+						pFailure = "пустой перевод";
+				}
+				if(pFailure)
+				{
+					char aError[512];
+					str_format(aError, sizeof(aError), "%s → %s: %.240s. Отправлен оригинал.", Job.m_pBackend->Name(), Job.m_aTarget, pFailure);
+					Chat.Echo(aError);
+					Job.m_vParts.assign(1, Job.m_aOutgoingOriginalText);
+				}
+			}
+			if(Chat.CanQueueChat())
+				Chat.SendChatQueued(Job.m_vParts[Job.m_NextPart++].c_str(), Job.m_OutgoingTeam);
+			if(Job.m_NextPart < Job.m_vParts.size())
 			{
 				WaitingForOutgoing = true;
 				return false;
 			}
-			std::string Result;
-			if(*Done)
-				Result = ChatStyle(Job.m_pTranslateResponse->m_Text, Job.m_aTarget, Job.m_Casual, Job.m_Strip);
-			const char *pStart = str_utf8_skip_whitespaces(Result.c_str());
-			if(!*pStart || *pStart == '/' || Result.size() >= MAX_CHAT_LENGTH)
-			{
-				// Never let translation turn a message into a server command.
-				GameClient()->m_Chat.Echo("Перевод недоступен или слишком длинный. Отправлен оригинал.");
-				Result = Job.m_aOutgoingOriginalText;
-			}
-			GameClient()->m_Chat.SendChatQueued(Result.c_str(), Job.m_OutgoingTeam);
 			return true;
 		}
 		if(Job.m_pLine->m_pTranslateResponse != Job.m_pTranslateResponse)
@@ -859,6 +905,7 @@ void CTranslate::OnRender()
 		{
 			char aBuf[sizeof(Job.m_pTranslateResponse->m_Text)];
 			str_format(aBuf, sizeof(aBuf), TCLocalize("%s to %s failed: %s", "translate"), Job.m_pBackend->Name(), Job.m_aTarget, Job.m_pTranslateResponse->m_Text);
+			log_warn("translate", "%s", aBuf);
 			Job.m_pTranslateResponse->m_Error = true;
 			str_copy(Job.m_pTranslateResponse->m_Text, aBuf);
 		}
@@ -893,7 +940,7 @@ bool CTranslate::ChatDoTranslateOutgoing(int Team, const char *pText)
 
 	if(m_vJobs.size() > 15)
 	{
-		// Too many jobs in flight: don't queue another, let the caller send this one untranslated
+		GameClient()->m_Chat.Echo("Очередь переводов заполнена. Отправка оригинала.");
 		return false;
 	}
 

@@ -359,14 +359,13 @@ void CRenderLayerTile::RenderTileLayer(const ColorRGBA &Color, const CRenderLaye
 			// render slices of rows
 			else
 			{
-				// create the indice buffers we want to draw
-				std::vector<char *> vpIndexOffsets;
-				std::vector<unsigned int> vDrawCounts;
-
-				unsigned long long Reserve = Y1 - Y0 + 1;
-
-				vpIndexOffsets.reserve(Reserve);
-				vDrawCounts.reserve(Reserve);
+				// RenderTileLayer copies the ranges into its command buffer. Keep
+				// scratch space bounded even when zoomed out on very tall maps.
+				constexpr size_t BATCH_SIZE = 256;
+				offset_ptr_size aOffsets[BATCH_SIZE];
+				unsigned int aCounts[BATCH_SIZE];
+				size_t Count = 0;
+				size_t NextOffset = 0;
 				for(size_t RowIndex = Y0; RowIndex < Y1; ++RowIndex)
 				{
 					size_t StartIndex = RowIndex * Visuals.m_Width + X0;
@@ -378,15 +377,24 @@ void CRenderLayerTile::RenderTileLayer(const ColorRGBA &Color, const CRenderLaye
 
 					if(NumVertices)
 					{
-						vpIndexOffsets.push_back((offset_ptr_size)Start.IndexBufferByteOffset());
-						vDrawCounts.push_back(NumVertices);
+						const size_t Offset = Start.IndexBufferByteOffset();
+						if(Count && Offset == NextOffset)
+							aCounts[Count - 1] += NumVertices;
+						else
+						{
+							if(Count == BATCH_SIZE)
+							{
+								Graphics()->RenderTileLayer(Visuals.m_BufferContainerIndex, Color, aOffsets, aCounts, Count);
+								Count = 0;
+							}
+							aOffsets[Count] = (offset_ptr_size)Offset;
+							aCounts[Count++] = NumVertices;
+						}
+						NextOffset = Offset + NumVertices * sizeof(unsigned int);
 					}
 				}
-
-				if(!vpIndexOffsets.empty())
-				{
-					Graphics()->RenderTileLayer(Visuals.m_BufferContainerIndex, Color, vpIndexOffsets.data(), vDrawCounts.data(), vpIndexOffsets.size());
-				}
+				if(Count)
+					Graphics()->RenderTileLayer(Visuals.m_BufferContainerIndex, Color, aOffsets, aCounts, Count);
 			}
 		}
 	}

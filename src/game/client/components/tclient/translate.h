@@ -7,6 +7,7 @@
 #include <array>
 #include <memory>
 #include <optional>
+#include <string>
 #include <vector>
 
 class CTranslate;
@@ -70,6 +71,8 @@ class CTranslate : public CComponent
 		std::shared_ptr<CTranslateResponse> m_pTranslateResponse = nullptr;
 		// For outgoing translations (translating our own message before sending it)
 		bool m_IsOutgoing = false;
+		std::vector<std::string> m_vParts;
+		size_t m_NextPart = 0;
 		int m_OutgoingTeam = 0;
 		bool m_Manual = false;
 		bool m_Casual = false;

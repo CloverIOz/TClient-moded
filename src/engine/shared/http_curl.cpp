@@ -234,9 +234,10 @@ void CHttpRequestCurl::OnCompletionInternal(CURL *pHandle, CURLcode Code)
 	EHttpState State;
 	if(Code != CURLE_OK)
 	{
+		m_pTransportError = curl_easy_strerror(Code);
 		if(g_Config.m_DbgHttp || m_LogProgress >= HTTPLOG::FAILURE)
 		{
-			log_error("http", "%s failed. libcurl error (%u): %s", m_aUrl, Code, m_aErr[0] != '\0' ? m_aErr : curl_easy_strerror(Code));
+			log_error("http", "%s failed. libcurl error (%u): %s", LogUrl(), Code, !m_HideUrl && m_aErr[0] != '\0' ? m_aErr : curl_easy_strerror(Code));
 		}
 		State = (Code == CURLE_ABORTED_BY_CALLBACK) ? EHttpState::ABORTED : EHttpState::ERROR;
 	}
@@ -244,7 +245,7 @@ void CHttpRequestCurl::OnCompletionInternal(CURL *pHandle, CURLcode Code)
 	{
 		if(g_Config.m_DbgHttp || m_LogProgress >= HTTPLOG::ALL)
 		{
-			log_info("http", "task done: %s", m_aUrl);
+			log_info("http", "task done: %s", LogUrl());
 		}
 		State = EHttpState::DONE;
 	}
@@ -451,7 +452,7 @@ void CHttpCurl::RunLoop()
 		{
 			auto &pRequest = NewRequests.front();
 			if(g_Config.m_DbgHttp)
-				log_debug("http", "task: %s %s", CHttpRequestCurl::GetRequestType(pRequest->m_Type), pRequest->m_aUrl);
+				log_debug("http", "task: %s %s", CHttpRequestCurl::GetRequestType(pRequest->m_Type), pRequest->LogUrl());
 
 			if(pRequest->ShouldSkipRequest())
 			{
