@@ -1,5 +1,6 @@
 /* (c) Magnus Auvinen. See licence.txt in the root of the distribution for more information. */
 /* If you are missing that file, acquire a complete release at teeworlds.com.                */
+#include <game/client/moded.h>
 #include "particles.h"
 
 #include <base/dbg.h>
@@ -42,6 +43,10 @@ void CParticles::OnReset()
 
 void CParticles::Add(int Group, CParticle *pPart, float TimePassed)
 {
+	if(g_Config.m_BcOptimizer && (g_Config.m_BcOptimizerDisableParticles || !Moded::Visible(pPart->m_Pos, 96.0f) ||
+		(g_Config.m_TcFxBudget && Group != GROUP_EXPLOSIONS && !Moded::AllowParticle())))
+		return;
+
 	if(GameClient()->IsWorldPaused() || GameClient()->IsDemoPlaybackPaused())
 	{
 		return;
@@ -145,6 +150,13 @@ void CParticles::OnRender()
 
 	set_new_tick();
 	const int64_t Now = time();
+	if(g_Config.m_BcOptimizer && g_Config.m_BcOptimizerDisableParticles)
+	{
+		if(m_FirstFree != 0 || std::any_of(std::begin(m_aFirstPart), std::end(m_aFirstPart), [](int First) { return First != -1; }))
+			OnReset();
+		m_LastRenderTime = Now;
+		return;
+	}
 	Update((float)((Now - m_LastRenderTime) / (double)time_freq()) * GameClient()->GetAnimationPlaybackSpeed());
 	m_LastRenderTime = Now;
 }
@@ -176,6 +188,8 @@ void CParticles::OnInit()
 
 bool CParticles::ParticleIsVisibleOnScreen(const vec2 &CurPos, float CurSize) const
 {
+	if(!Moded::Visible(CurPos, CurSize))
+		return false;
 	CScreenRect ScreenRect = Graphics()->GetScreen();
 
 	// for simplicity assume the worst case rotation, that increases the bounding box around the particle by its diagonal
@@ -191,6 +205,8 @@ bool CParticles::ParticleIsVisibleOnScreen(const vec2 &CurPos, float CurSize) co
 
 void CParticles::RenderGroup(int Group)
 {
+	if(m_aFirstPart[Group] == -1 || (g_Config.m_BcOptimizer && g_Config.m_BcOptimizerDisableParticles))
+		return;
 	IGraphics::CTextureHandle *aParticles = GameClient()->m_ParticlesSkin.m_aSpriteParticles;
 	int FirstParticleOffset = SPRITE_PART_SLICE;
 	int ParticleQuadContainerIndex = m_ParticleQuadContainerIndex;

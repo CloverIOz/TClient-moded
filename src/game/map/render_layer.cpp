@@ -228,6 +228,11 @@ CRenderLayerGroup::CRenderLayerGroup(int GroupId, CMapItemGroup *pGroup) :
 
 bool CRenderLayerGroup::DoRender(const CRenderLayerParams &Params)
 {
+	if(Params.m_PreviewAspect > 0)
+	{
+		Graphics()->ClipDisable();
+		return true;
+	}
 	if(!g_Config.m_GfxNoclip || Params.m_RenderType == ERenderType::RENDERTYPE_FULL_DESIGN)
 	{
 		Graphics()->ClipDisable();
@@ -286,7 +291,7 @@ void CRenderLayerGroup::Render(const CRenderLayerParams &Params)
 {
 	int ParallaxZoom = std::clamp(std::max(m_pGroup->m_ParallaxX, m_pGroup->m_ParallaxY), 0, 100);
 	CScreenRect ScreenRect = Graphics()->MapScreenToWorld(Params.m_Center.x, Params.m_Center.y, m_pGroup->m_ParallaxX, m_pGroup->m_ParallaxY, (float)ParallaxZoom,
-		m_pGroup->m_OffsetX, m_pGroup->m_OffsetY, Graphics()->ScreenAspect(), Params.m_Zoom);
+		m_pGroup->m_OffsetX, m_pGroup->m_OffsetY, Params.m_PreviewAspect > 0 ? Params.m_PreviewAspect : Graphics()->ScreenAspect(), Params.m_Zoom);
 	Graphics()->MapScreen(ScreenRect);
 }
 
@@ -309,6 +314,16 @@ void CRenderLayerTile::RenderTileLayer(const ColorRGBA &Color, const CRenderLaye
 		return; // no visuals were created
 
 	CScreenRect ScreenRect = Graphics()->GetScreen();
+
+	// Restrict the tile batches themselves, before submitting work to the renderer.
+	if(Params.m_TileLimit.x > 0.0f)
+	{
+		const vec2 Center = (ScreenRect.m_TopLeft + ScreenRect.m_BottomRight) * 0.5f;
+		ScreenRect.m_TopLeft.x = std::max(ScreenRect.m_TopLeft.x, Center.x - Params.m_TileLimit.x);
+		ScreenRect.m_TopLeft.y = std::max(ScreenRect.m_TopLeft.y, Center.y - Params.m_TileLimit.y);
+		ScreenRect.m_BottomRight.x = std::min(ScreenRect.m_BottomRight.x, Center.x + Params.m_TileLimit.x);
+		ScreenRect.m_BottomRight.y = std::min(ScreenRect.m_BottomRight.y, Center.y + Params.m_TileLimit.y);
+	}
 
 	int ScreenRectY0 = std::floor(ScreenRect.m_TopLeft.y / 32);
 	int ScreenRectX0 = std::floor(ScreenRect.m_TopLeft.x / 32);
@@ -587,7 +602,7 @@ bool CRenderLayerTile::DoRender(const CRenderLayerParams &Params)
 		return false;
 
 	// skip rendering if detail layers if not wanted
-	if(m_Flags & LAYERFLAG_DETAIL && !g_Config.m_GfxHighDetail && Params.m_RenderType != ERenderType::RENDERTYPE_FULL_DESIGN) // detail but no details
+	if(m_Flags & LAYERFLAG_DETAIL && (!g_Config.m_GfxHighDetail || (g_Config.m_BcOptimizer && g_Config.m_BcOptimizerDisableHighDetail)) && Params.m_RenderType != ERenderType::RENDERTYPE_FULL_DESIGN) // detail but no details
 		return false;
 	return true;
 }
@@ -1422,6 +1437,8 @@ void CRenderLayerQuads::CalculateClipping(CQuadCluster &QuadCluster)
 
 void CRenderLayerQuads::Render(const CRenderLayerParams &Params)
 {
+	if(g_Config.m_BcOptimizer && g_Config.m_BcOptimizerDisableQuads && Params.m_RenderType != ERenderType::RENDERTYPE_FULL_DESIGN)
+		return;
 	UseTexture(GetTexture());
 
 	bool Force = Params.m_RenderType == ERenderType::RENDERTYPE_BACKGROUND_FORCE || Params.m_RenderType == ERenderType::RENDERTYPE_FULL_DESIGN;
@@ -1450,7 +1467,7 @@ bool CRenderLayerQuads::DoRender(const CRenderLayerParams &Params)
 		return false;
 
 	// skip rendering if detail layers if not wanted
-	if(m_Flags & LAYERFLAG_DETAIL && !g_Config.m_GfxHighDetail && Params.m_RenderType != ERenderType::RENDERTYPE_FULL_DESIGN) // detail but no details
+	if(m_Flags & LAYERFLAG_DETAIL && (!g_Config.m_GfxHighDetail || (g_Config.m_BcOptimizer && g_Config.m_BcOptimizerDisableHighDetail)) && Params.m_RenderType != ERenderType::RENDERTYPE_FULL_DESIGN) // detail but no details
 		return false;
 
 	// this option only deactivates quads in the background

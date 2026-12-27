@@ -71,7 +71,11 @@ class CTranslate : public CComponent
 		// For outgoing translations (translating our own message before sending it)
 		bool m_IsOutgoing = false;
 		int m_OutgoingTeam = 0;
-		char m_aOutgoingOriginalText[256] = "";
+		bool m_Manual = false;
+		bool m_Casual = false;
+		bool m_Strip = false;
+		char m_aTarget[16] = "";
+		char m_aOutgoingOriginalText[MAX_CHAT_LENGTH] = "";
 	};
 	std::vector<CTranslateJob> m_vJobs;
 
@@ -83,6 +87,7 @@ public:
 
 	void OnConsoleInit() override;
 	void OnRender() override;
+	void OnStateChange(int NewState, int OldState) override;
 
 	void Translate(int Id, bool ShowProgress = true);
 	void Translate(const char *pName, bool ShowProgress = true);

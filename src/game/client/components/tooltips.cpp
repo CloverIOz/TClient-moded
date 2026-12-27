@@ -1,4 +1,6 @@
+#include <game/client/moded.h>
 #include "tooltips.h"
+#include <engine/shared/config.h>
 
 #include <base/time.h>
 
@@ -53,6 +55,7 @@ void CTooltips::DoToolTip(const void *pId, const CUIRect *pNearRect, const char 
 	{
 		Tooltip.m_Rect = *pNearRect; // update in case of window resize
 		Tooltip.m_pText = pText; // update in case of language change
+		Tooltip.m_WidthHint = WidthHint;
 	}
 
 	Tooltip.m_OnScreen = true;
@@ -65,6 +68,15 @@ void CTooltips::DoToolTip(const void *pId, const CUIRect *pNearRect, const char 
 
 void CTooltips::OnRender()
 {
+	if(g_Config.m_TcModedTips && Ui()->HotItem() && (!m_ActiveTooltip || !m_ActiveTooltip->get().m_OnScreen))
+	{
+		const void *pHot = Ui()->HotItem();
+		if(const char *pText = Moded::Description(pHot))
+		{
+			const CUIRect Anchor = {Ui()->MouseX() - 2, Ui()->MouseY() - 2, 4, 4};
+			DoToolTip(pHot, &Anchor, pText, 270.0f);
+		}
+	}
 	if(m_ActiveTooltip.has_value())
 	{
 		CTooltip &Tooltip = m_ActiveTooltip.value();
@@ -77,6 +89,7 @@ void CTooltips::OnRender()
 		}
 		if(!Tooltip.m_OnScreen)
 			return;
+		Tooltip.m_OnScreen = false;
 
 		// Reset hover time if a different tooltip is active.
 		// Only reset hover time when rendering, because multiple tooltips can be
@@ -88,7 +101,7 @@ void CTooltips::OnRender()
 		// Delay tooltip until 1 second passed. Start fade-in in the last 0.25 seconds.
 		float SecondsBeforeFadeIn = 0.75f;
 
-		SecondsBeforeFadeIn = Tooltip.m_FadeTime;
+		SecondsBeforeFadeIn = g_Config.m_TcModedTips ? 0.28f : Tooltip.m_FadeTime;
 
 		const float SecondsSinceActivation = (time_get() - m_HoverTime) / (float)time_freq();
 		if(SecondsSinceActivation < SecondsBeforeFadeIn)
@@ -134,7 +147,14 @@ void CTooltips::OnRender()
 			Rect.y = std::clamp(Ui()->MouseY() - Rect.h / 2.0f, Margin, pScreen->h - Rect.h - Margin);
 		}
 
-		Rect.Draw(ColorRGBA(0.2f, 0.2f, 0.2f, 0.8f * AlphaFactor), IGraphics::CORNER_ALL, Padding);
+		if(g_Config.m_TcModedTips)
+		{
+			const float Slide = 7.0f * (1 - AlphaFactor) * (1 - AlphaFactor);
+			Rect.x = std::clamp(Ui()->MouseX() + 12.0f, Margin, pScreen->w - Rect.w - Margin);
+			Rect.y = Ui()->MouseY() + Rect.h + 26 < pScreen->h ? Ui()->MouseY() + 15 + Slide : Ui()->MouseY() - Rect.h - 12 - Slide;
+			Rect.y = std::clamp(Rect.y, Margin, pScreen->h - Rect.h - Margin);
+		}
+		Rect.Draw(ColorRGBA(0.04f, 0.08f, 0.11f, 0.94f * AlphaFactor), IGraphics::CORNER_ALL, Padding);
 		Rect.Margin(Padding, &Rect);
 
 		CTextCursor Cursor;

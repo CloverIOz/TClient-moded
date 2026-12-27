@@ -23,6 +23,7 @@
 #include <game/client/components/skins.h>
 #include <game/client/components/sounds.h>
 #include <game/client/gameclient.h>
+#include <game/client/moded.h>
 #include <game/collision.h>
 #include <game/gamecore.h>
 #include <game/mapitems.h>
@@ -556,7 +557,8 @@ void CPlayers::RenderHook(
 	float d = distance(Pos, HookPos);
 	vec2 Dir = normalize(Pos - HookPos);
 
-	Graphics()->TextureSet(GameClient()->m_GameSkin.m_SpriteHookHead);
+	const auto Hook = GameClient()->m_SharedGunpacks.HookTextures(*GameClient(), ClientId);
+	Graphics()->TextureSet(Hook.m_Head);
 	Graphics()->QuadsSetRotation(angle(Dir) + pi);
 	// render head
 	int QuadOffset = NUM_WEAPONS * 2 + 2;
@@ -582,7 +584,7 @@ void CPlayers::RenderHook(
 		s_aHookChainRenderInfo[HookChainCount].m_Scale = 1;
 		s_aHookChainRenderInfo[HookChainCount].m_Rotation = angle(Dir) + pi;
 	}
-	Graphics()->TextureSet(GameClient()->m_GameSkin.m_SpriteHookChain);
+	Graphics()->TextureSet(Hook.m_Chain);
 	Graphics()->RenderQuadContainerAsSpriteMultiple(m_WeaponEmoteQuadContainerIndex, QuadOffset, HookChainCount, s_aHookChainRenderInfo);
 
 	Graphics()->QuadsSetRotation(0);
@@ -826,7 +828,7 @@ void CPlayers::RenderPlayer(
 
 			// normal weapons
 			int CurrentWeapon = std::clamp(Player.m_Weapon, 0, NUM_WEAPONS - 1);
-			Graphics()->TextureSet(GameClient()->m_GameSkin.m_aSpriteWeapons[CurrentWeapon]);
+			Graphics()->TextureSet(g_Config.m_TcSharedGunpacks ? GameClient()->m_SharedGunpacks.WeaponTexture(*GameClient(), ClientId, CurrentWeapon, RenderGhost) : GameClient()->m_GameSkin.m_aSpriteWeapons[CurrentWeapon]);
 			int QuadOffset = CurrentWeapon * 2 + (Direction.x < 0.0f ? 1 : 0);
 
 			float Recoil = 0.0f;
@@ -1043,6 +1045,14 @@ void CPlayers::RenderPlayer(
 	}
 
 	RenderTools()->RenderTee(&State, &RenderInfo, Player.m_Emote, Direction, Position, Alpha, Local);
+	if(g_Config.m_TcShowRealHitbox && Local && !Spec && !RenderGhost)
+	{
+		Graphics()->TextureClear();
+		Graphics()->QuadsBegin();
+		Graphics()->SetColor(color_cast<ColorRGBA>(ColorHSLA(g_Config.m_TcShowRealHitboxColor, true)));
+		Graphics()->DrawCircle(Position.x, Position.y, 2.0f, 12);
+		Graphics()->QuadsEnd();
+	}
 
 	float TeeAnimScale, TeeBaseSize;
 	CRenderTools::GetRenderTeeAnimScaleAndBaseSize(&RenderInfo, TeeAnimScale, TeeBaseSize);
@@ -1153,7 +1163,7 @@ void CPlayers::OnRender()
 
 			Frozen = GameClient()->m_aClients[i].m_Predicted.m_FreezeEnd != 0;
 			// TClient
-			if(g_Config.m_TcFastInput)
+			if(g_Config.m_TcFastInput || g_Config.m_BcInputs != BC_INPUTS_OFF)
 				Frozen = GameClient()->m_aClients[i].m_RegularPredicted.m_FreezeEnd != 0;
 		}
 		else
@@ -1243,7 +1253,7 @@ void CPlayers::OnRender()
 		{
 			Alpha = g_Config.m_ClRaceGhostAlpha / 100.f;
 		}
-		if(!ScreenRect.Inside(Client.m_SpecChar))
+		if(!ScreenRect.Inside(Client.m_SpecChar) || !Moded::Visible(Client.m_SpecChar, 128.0f))
 			continue;
 		RenderTools()->RenderTee(CAnimState::GetIdle(), &SpectatorTeeRenderInfo()->TeeRenderInfo(), EMOTE_BLINK, vec2(1, 0), Client.m_SpecChar, Alpha);
 	}
@@ -1257,6 +1267,9 @@ void CPlayers::OnRender()
 		{
 			continue;
 		}
+
+		if(!Moded::Visible(GameClient()->m_aClients[ClientId].m_RenderPos, 128.0f))
+			continue;
 
 		RenderHookCollLine(ScreenRect, &GameClient()->m_aClients[ClientId].m_RenderPrev, &GameClient()->m_aClients[ClientId].m_RenderCur, ClientId);
 

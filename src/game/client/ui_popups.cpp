@@ -7,7 +7,9 @@
 #include <base/math.h>
 #include <base/str.h>
 
+#include <engine/font_icons.h>
 #include <engine/graphics.h>
+#include <engine/input.h>
 #include <engine/shared/config.h>
 
 #include <game/localization.h>
@@ -289,7 +291,7 @@ CUi::EPopupMenuFunctionResult CUi::PopupSelection(void *pContext, CUIRect View, 
 		++Index;
 	}
 	if(pSelectionPopup->m_SpecialFontRenderMode)
-		pUI->TextRender()->SetCustomFace(g_Config.m_TcCustomFont);
+		pUI->TextRender()->SetCustomFace(g_Config.m_BcMenuUiStyle && g_Config.m_BcMenuUiBetterFont ? "Inter 24pt SemiBold" : g_Config.m_TcCustomFont);
 
 	pScrollRegion->End();
 
@@ -369,9 +371,225 @@ int CUi::DoDropDown(CUIRect *pRect, int CurSelection, const char **pStrs, int Nu
 	return CurSelection;
 }
 
+// Adapted from BestClient, copyright 2026 BestProject Team.
+// Only one color popup is interactive at a time. Restore its opening value on reset.
+static CLineInputBuffered<16> s_Hex;
+static ColorRGBA s_OpeningColor;
+
+static CUi::EPopupMenuFunctionResult PopupColorPickerNewStyle(CUi::SColorPickerPopupContext *pColorPicker, CUIRect View, bool Active)
+{
+	CUi *pUI = pColorPicker->m_pUI;
+	pColorPicker->m_State = EEditState::NONE;
+
+	CUIRect ColorsArea, HueArea, AlphaArea, BottomArea, HexRect, CopyRect, ResetRect;
+
+	const bool ShowAlpha = pColorPicker->m_Alpha;
+	View.HSplitBottom(24.0f, &View, &BottomArea);
+	View.HSplitBottom(8.0f, &View, nullptr);
+	if(ShowAlpha)
+	{
+		View.HSplitBottom(18.0f, &ColorsArea, &AlphaArea);
+		View.HSplitBottom(22.0f, &ColorsArea, nullptr);
+	}
+	else
+	{
+		ColorsArea = View;
+		AlphaArea = {};
+	}
+	ColorsArea.VSplitRight(18.0f, &ColorsArea, &HueArea);
+	HueArea.VSplitLeft(4.0f, nullptr, &HueArea);
+
+	const ColorRGBA BlackColor = ColorRGBA(0.0f, 0.0f, 0.0f, 0.5f);
+	HueArea.Draw(BlackColor, IGraphics::CORNER_ALL, 3.0f);
+	HueArea.Margin(1.0f, &HueArea);
+	ColorsArea.Draw(BlackColor, IGraphics::CORNER_ALL, 3.0f);
+	ColorsArea.Margin(1.0f, &ColorsArea);
+
+	ColorHSVA PickerColorHSV = pColorPicker->m_HsvaColor;
+	ColorRGBA PickerColorRGB = pColorPicker->m_RgbaColor;
+	ColorHSLA PickerColorHSL = pColorPicker->m_HslaColor;
+
+	ColorRGBA TL, TR, BL, BR;
+	TL = BL = color_cast<ColorRGBA>(ColorHSVA(PickerColorHSV.x, 0.0f, 1.0f));
+	TR = BR = color_cast<ColorRGBA>(ColorHSVA(PickerColorHSV.x, 1.0f, 1.0f));
+	ColorsArea.Draw4(TL, TR, BL, BR, IGraphics::CORNER_NONE, 0.0f);
+	TL = TR = ColorRGBA(0.0f, 0.0f, 0.0f, 0.0f);
+	BL = BR = ColorRGBA(0.0f, 0.0f, 0.0f, 1.0f);
+	ColorsArea.Draw4(TL, TR, BL, BR, IGraphics::CORNER_NONE, 0.0f);
+
+	static const float s_aaColorIndices[7][3] = {
+		{1.0f, 0.0f, 0.0f},
+		{1.0f, 0.0f, 1.0f},
+		{0.0f, 0.0f, 1.0f},
+		{0.0f, 1.0f, 1.0f},
+		{0.0f, 1.0f, 0.0f},
+		{1.0f, 1.0f, 0.0f},
+		{1.0f, 0.0f, 0.0f},
+	};
+	const float HuePickerOffset = HueArea.h / 6.0f;
+	CUIRect HuePartialArea = HueArea;
+	HuePartialArea.h = HuePickerOffset;
+	for(size_t j = 0; j < std::size(s_aaColorIndices) - 1; j++)
+	{
+		TL = ColorRGBA(s_aaColorIndices[j][0], s_aaColorIndices[j][1], s_aaColorIndices[j][2], 1.0f);
+		BL = ColorRGBA(s_aaColorIndices[j + 1][0], s_aaColorIndices[j + 1][1], s_aaColorIndices[j + 1][2], 1.0f);
+		HuePartialArea.y = HueArea.y + HuePickerOffset * j;
+		HuePartialArea.Draw4(TL, TL, BL, BL, IGraphics::CORNER_NONE, 0.0f);
+	}
+
+	float PickerX, PickerY;
+	EEditState ColorPickerRes = pUI->DoPickerLogic(&pColorPicker->m_ColorPickerId, &ColorsArea, &PickerX, &PickerY);
+	if(ColorPickerRes != EEditState::NONE)
+	{
+		PickerColorHSV.y = PickerX / ColorsArea.w;
+		PickerColorHSV.z = 1.0f - PickerY / ColorsArea.h;
+		PickerColorHSL = color_cast<ColorHSLA>(PickerColorHSV);
+		PickerColorRGB = color_cast<ColorRGBA>(PickerColorHSL);
+		pColorPicker->m_State = ColorPickerRes;
+	}
+
+	EEditState HuePickerRes = pUI->DoPickerLogic(&pColorPicker->m_HuePickerId, &HueArea, &PickerX, &PickerY);
+	if(HuePickerRes != EEditState::NONE)
+	{
+		PickerColorHSV.x = 1.0f - PickerY / HueArea.h;
+		PickerColorHSL = color_cast<ColorHSLA>(PickerColorHSV);
+		PickerColorRGB = color_cast<ColorRGBA>(PickerColorHSL);
+		pColorPicker->m_State = HuePickerRes;
+	}
+
+	const float MarkerX = ColorsArea.x + ColorsArea.w * PickerColorHSV.y;
+	const float MarkerY = ColorsArea.y + ColorsArea.h * (1.0f - PickerColorHSV.z);
+	const float MarkerOutlineInd = PickerColorHSV.z > 0.5f ? 0.0f : 1.0f;
+	const ColorRGBA MarkerOutline = ColorRGBA(MarkerOutlineInd, MarkerOutlineInd, MarkerOutlineInd, 1.0f);
+	pUI->Graphics()->TextureClear();
+	pUI->Graphics()->QuadsBegin();
+	pUI->Graphics()->SetColor(MarkerOutline);
+	pUI->Graphics()->DrawCircle(MarkerX, MarkerY, 4.5f, 32);
+	pUI->Graphics()->SetColor(PickerColorRGB.WithAlpha(1.0f));
+	pUI->Graphics()->DrawCircle(MarkerX, MarkerY, 3.5f, 32);
+	pUI->Graphics()->QuadsEnd();
+
+	CUIRect HueMarker;
+	HueArea.Margin(-2.5f, &HueMarker);
+	HueMarker.h = 6.5f;
+	HueMarker.y = (HueArea.y + HueArea.h * (1.0f - PickerColorHSV.x)) - HueMarker.h / 2.0f;
+	const ColorRGBA HueMarkerColor = color_cast<ColorRGBA>(ColorHSVA(PickerColorHSV.x, 1.0f, 1.0f, 1.0f));
+	const float HueMarkerOutlineColor = PickerColorHSV.x > 0.75f ? 1.0f : 0.0f;
+	HueMarker.Draw(ColorRGBA(HueMarkerOutlineColor, HueMarkerOutlineColor, HueMarkerOutlineColor, 1.0f), IGraphics::CORNER_ALL, 1.2f);
+	HueMarker.Margin(1.2f, &HueMarker);
+	HueMarker.Draw(HueMarkerColor, IGraphics::CORNER_ALL, 1.2f);
+
+	{
+		if(ShowAlpha)
+		{
+			CUIRect AlphaRail = AlphaArea;
+			AlphaRail.Draw(ColorRGBA(0.0f, 0.0f, 0.0f, 0.5f), IGraphics::CORNER_ALL, 3.0f);
+			AlphaRail.Margin(1.0f, &AlphaRail);
+			const ColorRGBA Opaque = PickerColorRGB.WithAlpha(1.0f);
+			const ColorRGBA Faded = ColorRGBA(Opaque.r * 0.12f, Opaque.g * 0.12f, Opaque.b * 0.12f, 1.0f);
+			AlphaRail.Draw4(Faded, Opaque, Faded, Opaque, IGraphics::CORNER_ALL, 2.0f);
+
+			EEditState AlphaRes = pUI->DoPickerLogic(&pColorPicker->m_aValueSelectorIds[3], &AlphaRail, &PickerX, &PickerY);
+			if(AlphaRes != EEditState::NONE)
+			{
+				PickerColorHSV.a = std::clamp(PickerX / AlphaRail.w, 0.0f, 1.0f);
+				PickerColorRGB.a = PickerColorHSV.a;
+				PickerColorHSL.a = PickerColorHSV.a;
+				pColorPicker->m_State = AlphaRes;
+			}
+
+			const float AlphaPos = PickerColorHSV.a;
+			const ColorRGBA UnderColor = ColorRGBA(
+				Faded.r + (Opaque.r - Faded.r) * AlphaPos,
+				Faded.g + (Opaque.g - Faded.g) * AlphaPos,
+				Faded.b + (Opaque.b - Faded.b) * AlphaPos,
+				1.0f);
+			const float UnderLum = 0.299f * UnderColor.r + 0.587f * UnderColor.g + 0.114f * UnderColor.b;
+			const float AlphaOutlineInd = UnderLum > 0.45f ? 0.0f : 1.0f;
+			const ColorRGBA AlphaOutline = ColorRGBA(AlphaOutlineInd, AlphaOutlineInd, AlphaOutlineInd, 1.0f);
+
+			CUIRect AlphaMarker = AlphaRail;
+			AlphaMarker.w = 6.5f;
+			AlphaMarker.x = AlphaRail.x + AlphaRail.w * AlphaPos - AlphaMarker.w / 2.0f;
+			AlphaMarker.Draw(AlphaOutline, IGraphics::CORNER_ALL, 1.2f);
+			AlphaMarker.Margin(1.2f, &AlphaMarker);
+			AlphaMarker.Draw(Opaque, IGraphics::CORNER_ALL, 1.2f);
+		}
+		else
+		{
+			PickerColorHSV.a = 1.0f;
+			PickerColorRGB.a = 1.0f;
+			PickerColorHSL.a = 1.0f;
+		}
+	}
+
+	BottomArea.VSplitLeft(24.0f, &CopyRect, &BottomArea);
+	BottomArea.VSplitLeft(4.0f, nullptr, &BottomArea);
+	BottomArea.VSplitLeft(24.0f, &ResetRect, &BottomArea);
+	BottomArea.VSplitLeft(6.0f, nullptr, &BottomArea);
+	HexRect = BottomArea;
+
+	const bool UseAlphaHex = pColorPicker->m_Alpha;
+	const unsigned PackedHex = PickerColorRGB.PackAlphaLast(UseAlphaHex);
+	char aHex[16];
+	if(UseAlphaHex)
+		str_format(aHex, sizeof(aHex), "#%08X", PackedHex);
+	else
+		str_format(aHex, sizeof(aHex), "#%06X", PackedHex);
+
+	if(pUI->DoButton_FontIcon(&pColorPicker->m_aModeButtons[0], "\uF0C5", 0, &CopyRect, BUTTONFLAG_LEFT))
+		pUI->Input()->SetClipboardText(aHex);
+
+	if(pUI->DoButton_FontIcon(&pColorPicker->m_aModeButtons[1], FontIcon::ARROW_ROTATE_LEFT, 0, &ResetRect, BUTTONFLAG_LEFT))
+	{
+		PickerColorHSL = color_cast<ColorHSLA>(s_OpeningColor);
+		PickerColorHSV = color_cast<ColorHSVA>(PickerColorHSL);
+		PickerColorRGB = color_cast<ColorRGBA>(PickerColorHSL);
+		pColorPicker->m_State = EEditState::END;
+		if(UseAlphaHex)
+			str_format(aHex, sizeof(aHex), "#%08X", PickerColorRGB.PackAlphaLast(true));
+		else
+			str_format(aHex, sizeof(aHex), "#%06X", PickerColorRGB.PackAlphaLast(false));
+		s_Hex.Set(aHex);
+	}
+
+	const bool HexFocused = CLineInput::GetActiveInput() == &s_Hex;
+	if(!HexFocused && str_comp(s_Hex.GetString(), aHex) != 0)
+		s_Hex.Set(aHex);
+
+	const ColorRGBA OldOutline = pUI->TextRender()->GetTextOutlineColor();
+	pUI->TextRender()->TextOutlineColor(ColorRGBA(0.0f, 0.0f, 0.0f, 0.65f));
+	if(pUI->DoEditBox(&s_Hex, &HexRect, 12.0f))
+	{
+		const char *pHexStr = s_Hex.GetString();
+		if(pHexStr[0] == '#')
+			++pHexStr;
+		if(const auto Parsed = color_parse<ColorRGBA>(pHexStr))
+		{
+			PickerColorRGB = *Parsed;
+			if(!UseAlphaHex)
+				PickerColorRGB.a = 1.0f;
+			PickerColorHSL = color_cast<ColorHSLA>(PickerColorRGB);
+			PickerColorHSV = color_cast<ColorHSVA>(PickerColorHSL);
+			pColorPicker->m_State = EEditState::EDITING;
+		}
+	}
+	pUI->TextRender()->TextOutlineColor(OldOutline);
+
+	pColorPicker->m_HsvaColor = PickerColorHSV;
+	pColorPicker->m_RgbaColor = PickerColorRGB;
+	pColorPicker->m_HslaColor = PickerColorHSL;
+	if(pColorPicker->m_pHslaColor != nullptr)
+		*pColorPicker->m_pHslaColor = PickerColorHSL.Pack(pColorPicker->m_Alpha);
+
+	return CUi::POPUP_KEEP_OPEN;
+}
+
 CUi::EPopupMenuFunctionResult CUi::PopupColorPicker(void *pContext, CUIRect View, bool Active)
 {
 	SColorPickerPopupContext *pColorPicker = static_cast<SColorPickerPopupContext *>(pContext);
+	if(g_Config.m_BcMenuUiStyle && g_Config.m_BcMenuUiNewColorPicker)
+		return PopupColorPickerNewStyle(pColorPicker, View, Active);
 	CUi *pUI = pColorPicker->m_pUI;
 	pColorPicker->m_State = EEditState::NONE;
 
@@ -649,5 +867,14 @@ void CUi::ShowPopupColorPicker(float X, float Y, SColorPickerPopupContext *pCont
 	pContext->m_pUI = this;
 	if(pContext->m_ColorMode == SColorPickerPopupContext::MODE_UNSET)
 		pContext->m_ColorMode = SColorPickerPopupContext::MODE_HSVA;
-	DoPopupMenu(pContext, X, Y, 160.0f + 10.0f, 209.0f + 10.0f, pContext, PopupColorPicker);
+	if(g_Config.m_BcMenuUiStyle && g_Config.m_BcMenuUiNewColorPicker)
+	{
+		s_OpeningColor = pContext->m_RgbaColor;
+		char aHex[16];
+		str_format(aHex, sizeof(aHex), pContext->m_Alpha ? "#%08X" : "#%06X", s_OpeningColor.PackAlphaLast(pContext->m_Alpha));
+		s_Hex.Set(aHex);
+		DoPopupMenu(pContext, X, Y, 180, pContext->m_Alpha ? 246.0f : 210.0f, pContext, PopupColorPicker);
+	}
+	else
+		DoPopupMenu(pContext, X, Y, 170, 219, pContext, PopupColorPicker);
 }

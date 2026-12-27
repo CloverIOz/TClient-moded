@@ -1,5 +1,6 @@
 /* (c) Magnus Auvinen. See licence.txt in the root of the distribution for more information. */
 /* If you are missing that file, acquire a complete release at teeworlds.com.                */
+#include <game/client/moded.h>
 #include "maplayers.h"
 
 #include <engine/map.h>
@@ -63,5 +64,6 @@ void CMapLayers::OnRender()
 	m_Params.m_DebugRenderClusterClips = g_Config.m_DbgRenderClusterClips;
 	m_Params.m_DebugRenderTileClips = g_Config.m_DbgRenderTileClips;
 
+	m_Params.m_TileLimit = m_OnlineOnly && Moded::g_Fog && g_Config.m_BcOptimizerFpsFogCullMapTiles ? Moded::g_Half : vec2(0, 0);
 	m_MapRenderer.Render(m_Params);
 }

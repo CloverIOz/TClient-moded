@@ -78,6 +78,12 @@ class CHud : public CComponent
 	void RenderPlayerState(int ClientId);
 
 	int m_LastSpectatorCountTick;
+	float m_IndicatorProgress = 0.0f;
+	float m_FpsWindow = 0.0f;
+	float m_ShortestFrame = 1.0f;
+	int m_MaxFps = 0;
+
+	void RenderBelowIndicator();
 	void RenderSpectatorCount();
 	void RenderDummyActions();
 	void RenderMovementInformation();

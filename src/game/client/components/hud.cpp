@@ -553,7 +553,21 @@ void CHud::RenderTextInfo()
 	if(Showfps)
 	{
 		char aBuf[16];
-		const int FramesPerSecond = round_to_int(1.0f / Client()->FrameTimeAverage());
+		int FramesPerSecond = round_to_int(1.0f / Client()->FrameTimeAverage());
+		if(g_Config.m_TcDisplayMaxFps)
+		{
+			const float Delta = std::max(Client()->RenderFrameTime(), 0.000001f);
+			m_ShortestFrame = std::min(m_ShortestFrame, Delta);
+			m_FpsWindow += Delta;
+			if(m_FpsWindow >= 0.5f)
+			{
+				m_MaxFps = std::clamp(round_to_int(1.0f / m_ShortestFrame), 1, 99999);
+				m_FpsWindow = 0.0f;
+				m_ShortestFrame = 1.0f;
+			}
+			if(m_MaxFps > 0)
+				FramesPerSecond = m_MaxFps;
+		}
 		str_format(aBuf, sizeof(aBuf), "%d", FramesPerSecond);
 
 		static float s_TextWidth0 = TextRender()->TextWidth(12.f, "0", -1, -1.0f);
@@ -861,7 +875,7 @@ void CHud::RenderCursor()
 	}
 
 	Graphics()->SetColor(1.0f, 1.0f, 1.0f, Alpha);
-	Graphics()->TextureSet(GameClient()->m_GameSkin.m_aSpriteWeaponCursors[CurWeapon]);
+	Graphics()->TextureSet(GameClient()->m_SharedGunpacks.SpectatedCursorTexture(*GameClient(), GameClient()->m_Snap.m_SpecInfo.m_SpectatorId, CurWeapon));
 	Graphics()->RenderQuadContainerAsSprite(m_HudQuadContainerIndex, m_aCursorOffset[CurWeapon], TargetPos.x, TargetPos.y, Scale, Scale);
 }
 
@@ -1458,6 +1472,56 @@ void CHud::RenderNinjaBarPos(const float x, float y, const float Width, const fl
 	Graphics()->WrapNormal();
 }
 
+void CHud::RenderBelowIndicator()
+{
+	if(!g_Config.m_TcShowhudDummyCoordIndicator)
+	{
+		m_IndicatorProgress = 0.0f;
+		return;
+	}
+
+	const auto &Snap = GameClient()->m_Snap;
+	const int Id = Snap.m_SpecInfo.m_Active ? Snap.m_SpecInfo.m_SpectatorId : Snap.m_LocalClientId;
+	bool Active = false;
+	if(in_range(Id, MAX_CLIENTS - 1) && Snap.m_aCharacters[Id].m_Active)
+	{
+		const auto Pos = [this, &Snap](int Index) {
+			const auto &ClientData = GameClient()->m_aClients[Index];
+			if(ClientData.m_SpecCharPresent)
+				return ClientData.m_SpecChar;
+			const auto &Char = Snap.m_aCharacters[Index];
+			return mix(vec2(Char.m_Prev.m_X, Char.m_Prev.m_Y), vec2(Char.m_Cur.m_X, Char.m_Cur.m_Y), Client()->IntraGameTick(g_Config.m_ClDummy));
+		};
+		const vec2 Self = Pos(Id);
+		for(int i = 0; i < MAX_CLIENTS; ++i)
+		{
+			if(i == Id || !Snap.m_aCharacters[i].m_Active || !Snap.m_apPlayerInfos[i] || Snap.m_apPlayerInfos[i]->m_Team == TEAM_SPECTATORS)
+				continue;
+			const vec2 Other = Pos(i);
+			if(absolute(Self.x - Other.x) < 0.32f && Other.y > Self.y)
+			{
+				Active = true;
+				break;
+			}
+		}
+	}
+	const float Step = g_Config.m_TcAnimations ? Client()->RenderFrameTime() * 5.0f : 1.0f;
+	m_IndicatorProgress = std::clamp(m_IndicatorProgress + (Active ? Step : -Step), 0.0f, 1.0f);
+	if(m_IndicatorProgress <= 0.0f)
+		return;
+
+	const float Inv = 1.0f - m_IndicatorProgress;
+	const float Alpha = 1.0f - Inv * Inv * Inv;
+	const char *pText = "Игрок снизу ↓";
+	const float Width = TextRender()->TextWidth(8.0f, pText) + 16.0f;
+	const float X = (m_Width - Width) * 0.5f;
+	const float Y = m_Height - (g_Config.m_TcStatusBar ? g_Config.m_TcStatusBarHeight : 0.0f) - 36.0f + (1.0f - Alpha) * 10.0f;
+	Graphics()->DrawRect(X, Y, Width, 16.0f, ColorRGBA(0.0f, 0.0f, 0.0f, 0.5f * Alpha), IGraphics::CORNER_ALL, 5.0f);
+	TextRender()->TextColor(0.2f, 1.0f, 0.2f, Alpha);
+	TextRender()->Text(X + 8.0f, Y + 4.0f, 8.0f, pText, -1.0f);
+	TextRender()->TextColor(TextRender()->DefaultTextColor());
+}
+
 void CHud::RenderSpectatorCount()
 {
 	if(!g_Config.m_ClShowhudSpectatorCount)
@@ -1466,6 +1530,8 @@ void CHud::RenderSpectatorCount()
 	}
 
 	int Count = 0;
+	int aNames[5];
+	int NumNames = 0;
 	if(Client()->IsSixup())
 	{
 		for(int i = 0; i < MAX_CLIENTS; i++)
@@ -1475,6 +1541,8 @@ void CHud::RenderSpectatorCount()
 
 			if(Client()->m_TranslationContext.m_aClients[i].m_PlayerFlags7 & protocol7::PLAYERFLAG_WATCHING)
 			{
+				if(g_Config.m_TcShowSpectatorNames && NumNames < 5)
+					aNames[NumNames++] = i;
 				Count++;
 			}
 		}
@@ -1488,6 +1556,26 @@ void CHud::RenderSpectatorCount()
 			return;
 		}
 		Count = pSpectatorCount->m_NumSpectators;
+		// Older servers only send a count. Only show names if all spectators match.
+		if(Count > 0 && g_Config.m_TcShowSpectatorNames)
+		{
+			int Candidates = 0;
+			for(int i = 0; i < MAX_CLIENTS; ++i)
+			{
+				const auto *pInfo = GameClient()->m_Snap.m_apPlayerInfos[i];
+				const auto &ClientData = GameClient()->m_aClients[i];
+				if(!pInfo || !ClientData.m_Active || i == GameClient()->m_aLocalIds[0] || (Client()->DummyConnected() && i == GameClient()->m_aLocalIds[1]))
+					continue;
+				if(pInfo->m_Team == TEAM_SPECTATORS || ClientData.m_Spec || ClientData.m_Paused)
+				{
+					++Candidates;
+					if(NumNames < 5)
+						aNames[NumNames++] = i;
+				}
+			}
+			if(Candidates != Count)
+				NumNames = 0;
+		}
 	}
 
 	if(Count == 0)
@@ -1534,6 +1622,14 @@ void CHud::RenderSpectatorCount()
 	TextRender()->Text(x, y, Fontsize, FontIcon::EYE, -1.0f);
 	TextRender()->SetFontPreset(EFontPreset::DEFAULT_FONT);
 	TextRender()->Text(x + Fontsize + 3.f, y, Fontsize, aBuf, -1.0f);
+	for(int i = 0; i < NumNames; ++i)
+	{
+		const char *pName = GameClient()->m_aClients[aNames[i]].m_aName;
+		const float Width = TextRender()->TextWidth(Fontsize, pName) + 6.0f;
+		const float LineY = StartY - (NumNames - i) * (Fontsize + 3.0f);
+		Graphics()->DrawRect(m_Width - Width, LineY, Width, Fontsize + 2.0f, ColorRGBA(0.0f, 0.0f, 0.0f, 0.4f), IGraphics::CORNER_L, 2.0f);
+		TextRender()->Text(m_Width - Width + 3.0f, LineY + 1.0f, Fontsize, pName, -1.0f);
+	}
 }
 
 void CHud::RenderDummyActions()
@@ -1603,7 +1699,9 @@ inline float CHud::GetMovementInformationBoxHeight()
 	if(GameClient()->m_Snap.m_SpecInfo.m_Active && (GameClient()->m_Snap.m_SpecInfo.m_SpectatorId == SPEC_FREEVIEW || GameClient()->m_aClients[GameClient()->m_Snap.m_SpecInfo.m_SpectatorId].m_SpecCharPresent))
 		return g_Config.m_ClShowhudPlayerPosition ? 3.0f * MOVEMENT_INFORMATION_LINE_HEIGHT + 2.0f : 0.0f;
 	float BoxHeight = 3.0f * MOVEMENT_INFORMATION_LINE_HEIGHT * (g_Config.m_ClShowhudPlayerPosition + g_Config.m_ClShowhudPlayerSpeed) + 2.0f * MOVEMENT_INFORMATION_LINE_HEIGHT * g_Config.m_ClShowhudPlayerAngle;
-	if(g_Config.m_ClShowhudPlayerPosition || g_Config.m_ClShowhudPlayerSpeed || g_Config.m_ClShowhudPlayerAngle)
+	if(g_Config.m_TcShowCorrectCheckpoint)
+		BoxHeight += MOVEMENT_INFORMATION_LINE_HEIGHT;
+	if(BoxHeight > 0.0f)
 	{
 		BoxHeight += 2.0f;
 	}
@@ -1690,7 +1788,7 @@ void CHud::RenderMovementInformation()
 	const bool PosOnly = ClientId == SPEC_FREEVIEW || (GameClient()->m_aClients[ClientId].m_SpecCharPresent);
 	// Draw the information depending on settings: Position, speed and target angle
 	// This display is only to present the available information from the last snapshot, not to interpolate or predict
-	if(!g_Config.m_ClShowhudPlayerPosition && (PosOnly || (!g_Config.m_ClShowhudPlayerSpeed && !g_Config.m_ClShowhudPlayerAngle)))
+	if(!g_Config.m_ClShowhudPlayerPosition && (PosOnly || (!g_Config.m_ClShowhudPlayerSpeed && !g_Config.m_ClShowhudPlayerAngle && !g_Config.m_TcShowCorrectCheckpoint)))
 	{
 		return;
 	}
@@ -1810,6 +1908,19 @@ void CHud::RenderMovementInformation()
 
 	if(PosOnly)
 		return;
+
+	if(g_Config.m_TcShowCorrectCheckpoint)
+	{
+		const auto &Char = GameClient()->m_Snap.m_aCharacters[ClientId];
+		char aCp[24];
+		if(Char.m_HasExtendedData)
+			str_format(aCp, sizeof(aCp), "%d", Char.m_ExtendedData.m_TeleCheckpoint);
+		else
+			str_copy(aCp, "–");
+		TextRender()->Text(LeftX, y, Fontsize, "CP:", -1.0f);
+		TextRender()->Text(RightX - TextRender()->TextWidth(Fontsize, aCp), y, Fontsize, aCp, -1.0f);
+		y += MOVEMENT_INFORMATION_LINE_HEIGHT;
+	}
 
 	if(g_Config.m_ClShowhudPlayerSpeed)
 	{
@@ -2042,6 +2153,7 @@ void CHud::OnRender()
 		if(g_Config.m_ClShowhudScore)
 			RenderScoreHud();
 		RenderDummyActions();
+		RenderBelowIndicator();
 		RenderWarmupTimer();
 		RenderTextInfo();
 		GameClient()->m_TClient.RenderCenterLines();

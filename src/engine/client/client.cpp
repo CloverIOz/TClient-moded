@@ -3031,7 +3031,7 @@ void CClient::Update()
 					SendInput();
 				}
 
-				if(g_Config.m_TcFastInput && GameClient()->CheckNewInput())
+				if((g_Config.m_TcFastInput || g_Config.m_BcInputs != BC_INPUTS_OFF) && GameClient()->CheckNewInput())
 				{
 					Repredict = true;
 				}
@@ -4115,7 +4115,10 @@ void CClient::SaveReplay(const int Length, const char *pFilename)
 		}
 		else
 		{
-			str_format(aFilename, sizeof(aFilename), "demos/replays/%s.demo", pFilename);
+			if(str_startswith(pFilename, "rollback/"))
+				str_format(aFilename, sizeof(aFilename), "demos/%s.demo", pFilename);
+			else
+				str_format(aFilename, sizeof(aFilename), "demos/replays/%s.demo", pFilename);
 			IOHANDLE Handle = m_pStorage->OpenFile(aFilename, IOFLAG_WRITE, IStorage::TYPE_SAVE);
 			if(!Handle)
 			{
@@ -4746,6 +4749,27 @@ void CClient::RegisterCommands()
 	m_pConsole->Register("demo_play", "", CFGFLAG_CLIENT, Con_DemoPlay, this, "Play/pause the current demo");
 	m_pConsole->Register("demo_speed", "f[speed]", CFGFLAG_CLIENT, Con_DemoSpeed, this, "Set current demo speed");
 
+	// Use the replay recorder directly. The map name must never pass through the console parser.
+	m_pConsole->Register("BC_save_rollback", "", CFGFLAG_CLIENT, [](IConsole::IResult *, void *pUserData) {
+		auto *pSelf = static_cast<CClient *>(pUserData);
+		auto *pRecorder = pSelf->DemoRecorder(RECORDER_REPLAYS);
+		if(pSelf->State() != IClient::STATE_ONLINE)
+			pSelf->GameClient()->Echo("Роллбэк доступен только в игре.");
+		else if(!g_Config.m_ClReplays)
+			pSelf->GameClient()->Echo("Включите запись роллбэк-демо.");
+		else if(!pRecorder->IsRecording() || pRecorder->Length() < 1)
+			pSelf->GameClient()->Echo("Запись ещё не готова. Подождите секунду.");
+		else
+		{
+			const int Length = std::min(std::clamp(g_Config.m_ClReplayLength, 10, 300), pRecorder->Length());
+			pSelf->m_pStorage->CreateFolder("demos/rollback", IStorage::TYPE_SAVE);
+			char aTimestamp[20];
+			str_timestamp(aTimestamp, sizeof(aTimestamp));
+			char aFilename[IO_MAX_PATH_LENGTH];
+			str_format(aFilename, sizeof(aFilename), "rollback/%s_%s_(rollback)", pSelf->GameClient()->Map()->BaseName(), aTimestamp);
+			pSelf->SaveReplay(Length, aFilename);
+		}
+	}, this, "Save a rollback demo of the last 10 to 300 seconds");
 	m_pConsole->Register("save_replay", "?i[length] ?r[filename]", CFGFLAG_CLIENT, Con_SaveReplay, this, "Save a replay of the last defined amount of seconds");
 	m_pConsole->Register("benchmark_quit", "i[seconds] r[file]", CFGFLAG_CLIENT | CFGFLAG_STORE, Con_BenchmarkQuit, this, "Benchmark frame times for number of seconds to file, then quit");
 

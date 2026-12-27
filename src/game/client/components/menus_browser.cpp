@@ -292,6 +292,8 @@ void CMenus::RenderServerbrowserServerList(CUIRect View, bool &WasListboxItemAct
 	if(vpServerBrowserUiElements.size() < (size_t)NumServers)
 		vpServerBrowserUiElements.resize(NumServers, nullptr);
 
+	if(g_Config.m_TcServerMapPreview)
+		m_ServerMapPreview.Tick();
 	for(int i = 0; i < NumServers; i++)
 	{
 		const CServerInfo *pItem = ServerBrowser()->SortedGet(i);
@@ -306,6 +308,19 @@ void CMenus::RenderServerbrowserServerList(CUIRect View, bool &WasListboxItemAct
 		const CListboxItem ListItem = s_ListBox.DoNextItem(pItem, str_comp(pItem->m_aAddress, g_Config.m_UiServerAddress) == 0);
 		if(ListItem.m_Selected)
 			m_SelectedIndex = i;
+		if(g_Config.m_TcServerMapPreview && m_ServerMapPreview.ShowsAddress(pItem->m_aAddress))
+		{
+			if(m_ServerMapPreview.HasMap(pItem) || m_ServerMapPreview.ReadyToLoad())
+				m_ServerMapPreview.SetServer(pItem);
+			else
+				m_ServerMapPreview.MarkUnavailable(pItem);
+			const float Height = m_ServerMapPreview.RowHeight();
+			if(Height > 0.5f)
+			{
+				CUIRect Preview = s_ListBox.DoExtraRow(Height, m_ServerMapPreview.TakeReveal());
+				m_ServerMapPreview.Render(Preview, ColorRGBA(1, 1, 1, 0.4f));
+			}
+		}
 
 		if(!ListItem.m_Visible)
 		{
@@ -472,8 +487,19 @@ void CMenus::RenderServerbrowserServerList(CUIRect View, bool &WasListboxItemAct
 			{
 				str_copy(g_Config.m_UiServerAddress, pItem->m_aAddress);
 				m_ServerBrowserShouldRevealSelection = true;
+				if(g_Config.m_TcServerMapPreview)
+					m_ServerMapPreview.SwitchTo(pItem->m_aAddress);
 			}
 		}
+	}
+	else if(g_Config.m_TcServerMapPreview && NewSelected >= 0 && (s_ListBox.WasItemSelected() || s_ListBox.WasItemActivated()))
+	{
+		if(s_ListBox.WasItemActivated())
+			m_ServerMapPreview.CancelScheduledOpen();
+		else if(m_ServerMapPreview.Expanded() || m_ServerMapPreview.OpenPending())
+			m_ServerMapPreview.Collapse();
+		else
+			m_ServerMapPreview.SwitchTo(g_Config.m_UiServerAddress);
 	}
 
 	WasListboxItemActivated = s_ListBox.WasItemActivated();

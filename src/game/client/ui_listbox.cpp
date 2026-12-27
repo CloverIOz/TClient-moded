@@ -199,3 +199,11 @@ int CListBox::DoEnd()
 	}
 	return m_ListBoxNewSelected;
 }
+
+CUIRect CListBox::DoExtraRow(float Height, bool ScrollHere)
+{
+	CUIRect Row;
+	m_ListBoxView.HSplitTop(Height, &Row, &m_ListBoxView);
+	m_ScrollRegion.AddRect(Row, ScrollHere);
+	return Row;
+}

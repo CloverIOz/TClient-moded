@@ -475,15 +475,22 @@ void CInfoMessages::OnRender()
 		}
 
 		CreateTextContainersIfNotCreated(InfoMsg);
+		float Slide = 0.0f;
+		if(g_Config.m_TcAnimations && g_Config.m_TcAnimKillfeed)
+		{
+			const float Age = (Client()->GameTick(g_Config.m_ClDummy) - InfoMsg.m_Tick + Client()->IntraGameTick(g_Config.m_ClDummy)) / Client()->GameTickSpeed();
+			const float Remaining = std::clamp(1.0f - 1000.0f * Age / g_Config.m_TcAnimKillfeedMs, 0.0f, 1.0f);
+			Slide = 240.0f * Remaining * Remaining * Remaining;
+		}
 
 		if(InfoMsg.m_Type == EType::TYPE_KILL && g_Config.m_ClShowKillMessages)
 		{
-			RenderKillMsg(InfoMsg, StartX, y);
+			RenderKillMsg(InfoMsg, StartX + Slide, y);
 			y += ROW_HEIGHT;
 		}
 		else if(InfoMsg.m_Type == EType::TYPE_FINISH && g_Config.m_ClShowFinishMessages)
 		{
-			RenderFinishMsg(InfoMsg, StartX, y);
+			RenderFinishMsg(InfoMsg, StartX + Slide, y);
 			y += ROW_HEIGHT;
 		}
 	}

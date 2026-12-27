@@ -60,6 +60,22 @@ public:
 
 extern CConfig g_Config;
 
+enum
+{
+	BC_INPUTS_OFF = 0,
+	BC_INPUTS_FAST,
+	BC_INPUTS_BEST,
+	BC_INPUTS_SAIKO,
+	BC_INPUTS_DELTA,
+	BC_INPUTS_F,
+	BC_INPUTS_CLOUD,
+	BC_INPUTS_MEOW,
+	BC_INPUTS_SNOW,
+	BC_INPUTS_NEXT,
+	BC_INPUTS_NOVA,
+	BC_INPUTS_ASTRA,
+};
+
 /**
  * The default values of all config variables in @link CConfig @endlink.
  */

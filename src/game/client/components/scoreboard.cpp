@@ -114,6 +114,7 @@ void CScoreboard::OnReset()
 	m_Active = false;
 	m_MouseUnlocked = false;
 	m_LastMousePos = std::nullopt;
+	m_OpenProgress = 0.0f;
 }
 
 void CScoreboard::ResetTexts()
@@ -124,6 +125,8 @@ void CScoreboard::ResetTexts()
 		Player.m_ScoreMillis.Reset(TextRender());
 		Player.m_Name.Reset(TextRender());
 		Player.m_MuteMark.Reset(TextRender());
+		Player.m_FriendMark.Reset(TextRender());
+		Player.m_Points.Reset(TextRender());
 		Player.m_ReadyMark.Reset(TextRender());
 		Player.m_Clan.Reset(TextRender());
 		Player.m_Ping.Reset(TextRender());
@@ -133,6 +136,7 @@ void CScoreboard::ResetTexts()
 	m_HeadlineScore.Reset(TextRender());
 	m_HeadlineName.Reset(TextRender());
 	m_HeadlineClan.Reset(TextRender());
+	m_HeadlinePoints.Reset(TextRender());
 	m_HeadlinePing.Reset(TextRender());
 }
 
@@ -557,14 +561,17 @@ void CScoreboard::RenderScoreboard(CUIRect Scoreboard, int Team, int CountStart,
 
 	float NameLength = (LowScoreboardWidth ? 90.0f : 150.0f) - TeeLength;
 	const float MinMiddleGap = 5.0f; // 2.5 before and after clan
-	const float AvailableMiddle = CountryOffset - NameOffset;
+	const bool ShowPoints = GameClient()->m_ShowPoints.ActiveOnCurrentServer();
+	const float PointsWidth = ShowPoints ? 48.0f : 0.0f;
+	const float AvailableMiddle = CountryOffset - NameOffset - PointsWidth;
 	if(NameLength + MinMiddleGap > AvailableMiddle)
 	{
 		const float Shrinkable = AvailableMiddle - MinMiddleGap;
 		NameLength = std::max(0.0f, Shrinkable * 0.7f);
 	}
 
-	const float ClanOffset = NameOffset + NameLength + 2.5f;
+	const float PointsOffset = NameOffset + NameLength + 2.5f;
+	const float ClanOffset = PointsOffset + PointsWidth;
 	const float ClanLength = std::max(0.0f, CountryOffset - ClanOffset - 2.5f);
 
 	// render headlines
@@ -581,6 +588,12 @@ void CScoreboard::RenderScoreboard(CUIRect Scoreboard, int Team, int CountStart,
 	m_HeadlineName.Render(TextRender(), vec2(NameOffset, HeadlineY), HeadlineColor);
 	m_HeadlineClan.Render(TextRender(), vec2(ClanOffset + (ClanLength - m_HeadlineClan.Width()) / 2.0f, HeadlineY), HeadlineColor);
 	m_HeadlinePing.Render(TextRender(), vec2(PingOffset + PingLength - m_HeadlinePing.Width(), HeadlineY), HeadlineColor);
+
+	if(ShowPoints)
+	{
+		m_HeadlinePoints.Update(TextRender(), Localize("Points"), HeadlineFontsize, PointsWidth, TEXTFLAG_RENDER | TEXTFLAG_ELLIPSIS_AT_END);
+		m_HeadlinePoints.Render(TextRender(), vec2(PointsOffset + (PointsWidth - m_HeadlinePoints.Width()) / 2.0f, HeadlineY), HeadlineColor);
+	}
 
 	// render player entries
 	int CountRendered = 0;
@@ -819,6 +832,14 @@ void CScoreboard::RenderScoreboard(CUIRect Scoreboard, int Team, int CountStart,
 				}
 
 				float NameTextOffset = NameOffset;
+				if(g_Config.m_TcScoreboardFriendMark && ClientData.m_Friend)
+				{
+					TextRender()->SetFontPreset(EFontPreset::ICON_FONT);
+					Player.m_FriendMark.Update(TextRender(), FontIcon::HEART, FontSize);
+					TextRender()->SetFontPreset(EFontPreset::DEFAULT_FONT);
+					Player.m_FriendMark.Render(TextRender(), vec2(NameTextOffset, TextY), ColorRGBA(1.0f, 0.3f, 0.4f, TextColor.a));
+					NameTextOffset += Player.m_FriendMark.Width() + 1.5f;
+				}
 				const bool Muted = pInfo->m_ClientId >= 0 && (GameClient()->m_aClients[pInfo->m_ClientId].m_Foe || GameClient()->m_aClients[pInfo->m_ClientId].m_ChatIgnore);
 				if(Muted)
 				{
@@ -837,6 +858,19 @@ void CScoreboard::RenderScoreboard(CUIRect Scoreboard, int Team, int CountStart,
 					Player.m_ReadyMark.Update(TextRender(), "✓", FontSize);
 					Player.m_ReadyMark.Render(TextRender(), vec2(NameTextOffset + Player.m_Name.Width(), TextY), ColorRGBA(0.1f, 1.0f, 0.1f, TextColor.a));
 				}
+			}
+
+			if(ShowPoints)
+			{
+				int Points = 0;
+				if(GameClient()->m_ShowPoints.TryGetPoints(ClientData.m_aName, &Points))
+				{
+					str_format(aBuf, sizeof(aBuf), "%d", Points);
+					Player.m_Points.Update(TextRender(), aBuf, FontSize, PointsWidth, TEXTFLAG_RENDER | TEXTFLAG_ELLIPSIS_AT_END);
+					Player.m_Points.Render(TextRender(), vec2(PointsOffset + (PointsWidth - Player.m_Points.Width()) / 2.0f, TextY), TextColor.WithAlpha(TextColor.a * 0.8f));
+				}
+				else
+					GameClient()->m_ShowPoints.RequestPoints(ClientData.m_aName);
 			}
 
 			// clan
@@ -926,6 +960,7 @@ void CScoreboard::OnRender()
 
 	if(!IsActive())
 	{
+		m_OpenProgress = 0.0f;
 		// lock mouse if scoreboard was opened by being dead or game pause
 		if(m_MouseUnlocked)
 		{
@@ -944,8 +979,7 @@ void CScoreboard::OnRender()
 	if(GameClient()->m_Motd.IsActive())
 		GameClient()->m_Motd.Clear();
 
-	const CUIRect Screen = *Ui()->Screen();
-	Ui()->MapScreen();
+	const CUIRect GlobalScreen = *Ui()->Screen();
 
 	const CNetObj_GameInfo *pGameInfoObj = GameClient()->m_Snap.m_pGameInfoObj;
 	const bool Teams = GameClient()->IsTeamPlay();
@@ -953,10 +987,29 @@ void CScoreboard::OnRender()
 	const int NumPlayers = Teams ? std::max(aTeamSize[TEAM_RED], aTeamSize[TEAM_BLUE]) : aTeamSize[TEAM_RED];
 
 	const float ScoreboardSmallWidth = 375.0f + 10.0f;
-	const float ScoreboardWidth = !Teams && NumPlayers <= 16 ? ScoreboardSmallWidth : 750.0f;
+	const int ColumnCount = Teams ? (NumPlayers > 64 ? 4 : 2) : (NumPlayers > 64 ? 3 : (NumPlayers > 16 ? 2 : 1));
+	const bool ShowPoints = GameClient()->m_ShowPoints.ActiveOnCurrentServer();
+	const float ScoreboardWidth = (ColumnCount == 1 ? ScoreboardSmallWidth : 750.0f) + (ShowPoints ? ColumnCount * 48.0f : 0.0f);
+	const float UserScale = g_Config.m_TcScoreboardScale / 100.0f;
+	const float Scale = std::min(UserScale, GlobalScreen.w / (ScoreboardWidth + 12.0f));
+	const CUIRect Screen{0.0f, 0.0f, GlobalScreen.w / Scale, GlobalScreen.h / Scale};
+	Graphics()->MapScreenToSize(Screen.w, Screen.h);
+	const vec2 RealMousePos = Ui()->MousePos();
+	Ui()->SetMousePos(RealMousePos / Scale);
+	if(m_LastScale != Scale)
+	{
+		m_LastScale = Scale;
+		ResetTexts();
+	}
+
+	// Slide with cubic deceleration. Keep text at a constant pixel size throughout.
+	const float Step = g_Config.m_TcAnimations && g_Config.m_TcAnimScoreboard ? Client()->RenderFrameTime() * 1000.0f / g_Config.m_TcAnimScoreboardMs : 1.0f;
+	m_OpenProgress = std::min(1.0f, m_OpenProgress + Step);
+	const float Inv = 1.0f - m_OpenProgress;
+	const float Top = (Screen.h - 600.0f) * 0.5f + 75.0f - 65.0f * Inv * Inv * Inv;
 	const float TitleHeight = 30.0f;
 
-	CUIRect Scoreboard = {(Screen.w - ScoreboardWidth) / 2.0f, 75.0f, ScoreboardWidth, 355.0f + TitleHeight};
+	CUIRect Scoreboard = {(Screen.w - ScoreboardWidth) / 2.0f, Top, ScoreboardWidth, 355.0f + TitleHeight};
 	CScoreboardRenderState RenderState{};
 
 	if(Teams)
@@ -1111,6 +1164,8 @@ void CScoreboard::OnRender()
 
 		Ui()->FinishCheck();
 	}
+	Ui()->SetMousePos(RealMousePos);
+	Ui()->MapScreen();
 }
 
 bool CScoreboard::IsActive() const

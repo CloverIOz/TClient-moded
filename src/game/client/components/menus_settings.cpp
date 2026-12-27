@@ -11,6 +11,7 @@
 
 #include <game/client/components/menu_background.h>
 #include <game/client/gameclient.h>
+#include <game/client/moded.h>
 #include <game/client/ui.h>
 #include <game/localization.h>
 
@@ -28,7 +29,12 @@ void CMenus::RenderSettings(CUIRect MainView)
 {
 	// render background
 	CUIRect Button, TabBar, RestartBar;
-	MainView.VSplitRight(120.0f, &MainView, &TabBar);
+	const bool BetterTabs = g_Config.m_BcMenuUiStyle && g_Config.m_BcMenuUiNewTabOption;
+	const bool Left = BetterTabs && !g_Config.m_BcMenuUiTabSide;
+	if(Left)
+		MainView.VSplitLeft(120.0f, &TabBar, &MainView);
+	else
+		MainView.VSplitRight(120.0f, &MainView, &TabBar);
 	MainView.Draw(ms_ColorTabbarActive, IGraphics::CORNER_B, 10.0f);
 	MainView.Margin(20.0f, &MainView);
 
@@ -39,8 +45,8 @@ void CMenus::RenderSettings(CUIRect MainView)
 		MainView.HSplitBottom(10.0f, &MainView, nullptr);
 	}
 
-	TabBar.HSplitTop(50.0f, &Button, &TabBar);
-	Button.Draw(ms_ColorTabbarActive, IGraphics::CORNER_BR, 10.0f);
+	TabBar.HSplitTop(18.0f, &Button, &TabBar);
+	Button.Draw(ms_ColorTabbarActive, Left ? IGraphics::CORNER_BL : IGraphics::CORNER_BR, 10.0f);
 
 	struct SSettingsTab
 	{
@@ -63,6 +69,10 @@ void CMenus::RenderSettings(CUIRect MainView)
 		{SETTINGS_MODED_VISUAL, "Визуал"},
 		{SETTINGS_MODED_GAMEPLAY, "Геймплей"},
 		{SETTINGS_MODED_OTHER, "Другое"},
+		{SETTINGS_BEST_TOGGLE, "BestClient"},
+		{SETTINGS_BEST_VISUAL, "Визуал"},
+		{SETTINGS_BEST_GAMEPLAY, "Геймплей"},
+		{SETTINGS_BEST_OTHER, "Другое"},
 		{SETTINGS_PROFILES, Localize("Profiles")},
 		{SETTINGS_CONFIGS, Localize("Configs")},
 		{SETTINGS_CREDITS, Localize("Credits")}};
@@ -71,25 +81,38 @@ void CMenus::RenderSettings(CUIRect MainView)
 		return Page >= SETTINGS_MODED_VISUAL && Page <= SETTINGS_MODED_OTHER;
 	};
 
-	// Reserve room for the expanded list so the toggle stays under the cursor.
-	const float RowHeight = TabBar.h / std::size(aTabs);
+	const auto IsBestPage = [](int Page) {
+		return Page >= SETTINGS_BEST_VISUAL && Page <= SETTINGS_BEST_OTHER;
+	};
+	static bool s_Restored = false;
+	if(!s_Restored)
+	{
+		m_BestExpanded = IsBestPage(g_Config.m_UiSettingsPage);
+		m_ModedExpanded = IsModedPage(g_Config.m_UiSettingsPage);
+		s_Restored = true;
+	}
+
+	const float RowHeight = std::min(30.0f, TabBar.h / std::size(aTabs));
 	const float Step = Client()->RenderFrameTime() / 0.22f;
-	m_ModedExpandProgress = std::clamp(m_ModedExpandProgress + (m_ModedExpanded ? Step : -Step), 0.0f, 1.0f);
-	const float Slide = m_ModedExpandProgress * m_ModedExpandProgress * (3.0f - 2.0f * m_ModedExpandProgress);
+	auto Slide = [&](bool Expanded, float &Progress) {
+		Progress = std::clamp(Progress + (Expanded ? Step : -Step), 0.0f, 1.0f);
+		return Progress * Progress * (3.0f - 2.0f * Progress);
+	};
+	const float ModedSlide = Slide(m_ModedExpanded, m_ModedExpandProgress);
+	const float BestSlide = Slide(m_BestExpanded, m_BestExpandProgress);
 	CUIRect SubTabs;
 	for(const auto &Tab : aTabs)
 	{
 		const int Id = Tab.m_Id;
-		const bool SubTab = IsModedPage(Id);
-		if(SubTab && Slide <= 0.0f)
+		const bool SubTab = IsModedPage(Id) || IsBestPage(Id);
+		const float Progress = IsBestPage(Id) ? BestSlide : ModedSlide;
+		if(SubTab && Progress <= 0.0f)
 			continue;
-
-		if(Id == SETTINGS_MODED_VISUAL)
+		if(Id == SETTINGS_MODED_VISUAL || Id == SETTINGS_BEST_VISUAL)
 		{
-			// Slide the fixed-size buttons out from behind the parent as one group.
-			const float FullHeight = RowHeight * (SETTINGS_MODED_OTHER - SETTINGS_MODED_VISUAL + 1);
+			const float FullHeight = RowHeight * 3;
 			CUIRect Visible;
-			TabBar.HSplitTop(FullHeight * Slide, &Visible, &TabBar);
+			TabBar.HSplitTop(FullHeight * Progress, &Visible, &TabBar);
 			SubTabs = Visible;
 			SubTabs.y -= FullHeight - Visible.h;
 			SubTabs.h = FullHeight;
@@ -98,23 +121,32 @@ void CMenus::RenderSettings(CUIRect MainView)
 		}
 		CUIRect &Rows = SubTab ? SubTabs : TabBar;
 		Rows.HSplitTop(RowHeight, &Button, &Rows);
-		Button.HMargin(3.0f, &Button);
+		Button.HMargin(1.8f, &Button);
 		if(SubTab)
 			Button.VSplitLeft(12.0f, nullptr, &Button);
+		if(BetterTabs)
+			Button.VMargin(3.0f, &Button);
 
-		const bool Toggle = Id == SETTINGS_MODED_TOGGLE;
-		const bool Selected = Toggle ? !m_ModedExpanded && IsModedPage(g_Config.m_UiSettingsPage) : g_Config.m_UiSettingsPage == Id;
-		const int Corners = SubTab ? IGraphics::CORNER_ALL : IGraphics::CORNER_R;
+		const bool Selected = Id == SETTINGS_MODED_TOGGLE ? !m_ModedExpanded && IsModedPage(g_Config.m_UiSettingsPage) :
+			Id == SETTINGS_BEST_TOGGLE ? !m_BestExpanded && IsBestPage(g_Config.m_UiSettingsPage) : g_Config.m_UiSettingsPage == Id;
+		const int Corners = SubTab || BetterTabs ? IGraphics::CORNER_ALL : IGraphics::CORNER_R;
 		if(DoButton_MenuTab(&s_aTabButtons[Id], Tab.m_pLabel, Selected, &Button, Corners, &m_aAnimatorsSettingsTab[Id]))
 		{
-			if(Toggle)
+			if(Id == SETTINGS_MODED_TOGGLE)
 				m_ModedExpanded = !m_ModedExpanded;
+			else if(Id == SETTINGS_BEST_TOGGLE)
+				m_BestExpanded = !m_BestExpanded;
 			else
 				g_Config.m_UiSettingsPage = Id;
 		}
-		if(Id == SETTINGS_MODED_OTHER)
+		if(Id == SETTINGS_MODED_OTHER || Id == SETTINGS_BEST_OTHER)
 			Ui()->ClipDisable();
 	}
+
+	static int s_LastPage = -1;
+	static int64_t s_Start = 0;
+	if(g_Config.m_TcAnimations && g_Config.m_TcAnimSettings)
+		MainView.x += 16.0f * Moded::Reveal(s_LastPage, g_Config.m_UiSettingsPage, s_Start, g_Config.m_TcAnimSettingsMs);
 
 	if(g_Config.m_UiSettingsPage == SETTINGS_LANGUAGE)
 	{
@@ -173,6 +205,11 @@ void CMenus::RenderSettings(CUIRect MainView)
 	{
 		GameClient()->m_MenuBackground.ChangePosition(CMenuBackground::POS_SETTINGS_LANGUAGE);
 		RenderSettingsTClient(MainView);
+	}
+	else if(IsBestPage(g_Config.m_UiSettingsPage))
+	{
+		GameClient()->m_MenuBackground.ChangePosition(CMenuBackground::POS_SETTINGS_LANGUAGE);
+		RenderBestClient(MainView);
 	}
 	else if(IsModedPage(g_Config.m_UiSettingsPage))
 	{

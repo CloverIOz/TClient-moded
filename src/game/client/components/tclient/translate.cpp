@@ -13,6 +13,7 @@
 
 #include <algorithm>
 #include <memory>
+#include <string>
 
 static void UrlEncode(const char *pText, char *pOut, size_t Length)
 {
@@ -65,14 +66,15 @@ protected:
 	virtual bool ParseResponse(CTranslateResponse &Out) = 0;
 	virtual bool ParseHttpError() const { return false; }
 
-	void CreateHttpRequest(IHttp &Http, const char *pUrl)
+	void CreateJsonRequest(IHttp &Http, const char *pUrl, const char *pJson)
 	{
-		auto pGet = HttpGet(pUrl);
-		pGet->LogProgress(HTTPLOG::FAILURE);
-		pGet->FailOnErrorStatus(false);
-		pGet->Timeout(CTimeout{10000, 0, 500, 10});
+		auto pJsonPost = HttpPostJson(pUrl, pJson);
+		pJsonPost->LogProgress(HTTPLOG::FAILURE);
+		pJsonPost->FailOnErrorStatus(false);
+		pJsonPost->Timeout(CTimeout{4000, 8000, 500, 5});
+		pJsonPost->MaxResponseSize(65536);
 
-		m_pHttpRequest = std::move(pGet);
+		m_pHttpRequest = std::move(pJsonPost);
 		Http.Run(m_pHttpRequest);
 	}
 
@@ -86,7 +88,8 @@ protected:
 		auto pPost = HttpGet(pUrl);
 		pPost->LogProgress(HTTPLOG::FAILURE);
 		pPost->FailOnErrorStatus(false);
-		pPost->Timeout(CTimeout{10000, 0, 500, 10});
+		pPost->Timeout(CTimeout{4000, 8000, 500, 5});
+		pPost->MaxResponseSize(65536);
 		pPost->HeaderString("Content-Type", "application/x-www-form-urlencoded");
 		pPost->Post((const unsigned char *)pBody, str_length(pBody));
 
@@ -166,8 +169,9 @@ private:
 		const json_value *pDetectedLanguage = json_object_get(pObj, "detectedLanguage");
 		if(pDetectedLanguage == &json_value_none)
 		{
-			str_copy(Out.m_Text, "No pDetectedLanguage");
-			return false;
+			// With an explicit source LibreTranslate omits detectedLanguage.
+			str_copy(Out.m_Text, pTranslatedText->u.string.ptr);
+			return Out.m_Text[0] != '\0';
 		}
 		if(pDetectedLanguage->type != json_object)
 		{
@@ -212,7 +216,7 @@ protected:
 	bool ParseHttpError() const override { return true; }
 
 public:
-	CTranslateBackendLibretranslate(IHttp &Http, const char *pText, const char *pTargetLang, const char *pName) :
+	CTranslateBackendLibretranslate(IHttp &Http, const char *pText, const char *pSource, const char *pTargetLang, const char *pName) :
 		ITranslateBackendHttp(pName)
 	{
 		CJsonStringWriter Json = CJsonStringWriter();
@@ -220,7 +224,7 @@ public:
 		Json.WriteAttribute("q");
 		Json.WriteStrValue(pText);
 		Json.WriteAttribute("source");
-		Json.WriteStrValue("auto");
+		Json.WriteStrValue(pSource);
 		Json.WriteAttribute("target");
 		Json.WriteStrValue(EncodeTarget(pTargetLang));
 		Json.WriteAttribute("format");
@@ -231,9 +235,7 @@ public:
 			Json.WriteStrValue(g_Config.m_TcTranslateKey);
 		}
 		Json.EndObject();
-		CreateHttpRequest(Http, g_Config.m_TcTranslateEndpoint[0] == '\0' ? "localhost:5000/translate" : g_Config.m_TcTranslateEndpoint);
-		const char *pJson = Json.GetOutputString().c_str();
-		m_pHttpRequest->PostJson(pJson);
+		CreateJsonRequest(Http, g_Config.m_TcTranslateEndpoint[0] ? g_Config.m_TcTranslateEndpoint : "http://localhost:5000/translate", Json.GetOutputString().c_str());
 	}
 };
 
@@ -303,18 +305,18 @@ protected:
 	}
 
 public:
-	CTranslateBackendGoogle(IHttp &Http, const char *pText, const char *pTargetLang, const char *pName) :
+	CTranslateBackendGoogle(IHttp &Http, const char *pText, const char *pSource, const char *pTargetLang, const char *pName) :
 		ITranslateBackendHttp(pName)
 	{
 		// Query params go in the POST body, not the URL -- keeps the URL
 		// itself short and fixed (see CreateHttpRequestPost) regardless of
 		// how long pText is.
 		char aBody[4096];
-		str_format(aBody, sizeof(aBody), "client=gtx&sl=auto&dt=t&tl=%s&q=", EncodeTarget(pTargetLang));
+		str_format(aBody, sizeof(aBody), "client=gtx&sl=%s&dt=t&tl=%s&q=", pSource, EncodeTarget(pTargetLang));
 
 		UrlEncode(pText, aBody + strlen(aBody), sizeof(aBody) - strlen(aBody));
 
-		const char *pEndpoint = g_Config.m_TcTranslateEndpoint[0] != '\0' ? g_Config.m_TcTranslateEndpoint : "https://translate.googleapis.com/translate_a/single";
+		const char *pEndpoint = "https://translate.googleapis.com/translate_a/single";
 		CreateHttpRequestPost(Http, pEndpoint, aBody);
 	}
 };
@@ -326,44 +328,241 @@ public:
 // depends on which models a given self-hosted instance has installed), not
 // a claim of exhaustive coverage.
 static const std::vector<STranslateLanguage> s_vGoogleLanguages = {
+	{"Abkhaz", "ab"},
+	{"Acehnese", "ace"},
+	{"Acholi", "ach"},
+	{"Afar", "aa"},
+	{"Afrikaans", "af"},
+	{"Albanian", "sq"},
+	{"Alur", "alz"},
+	{"Amharic", "am"},
 	{"Arabic", "ar"},
+	{"Armenian", "hy"},
+	{"Assamese", "as"},
+	{"Awadhi", "awa"},
+	{"Aymara", "ay"},
+	{"Azerbaijani", "az"},
+	{"Balinese", "ban"},
+	{"Baluchi", "bal"},
+	{"Bambara", "bm"},
+	{"Baoulé", "bci"},
+	{"Bashkir", "ba"},
+	{"Basque", "eu"},
+	{"Batak Karo", "btx"},
+	{"Batak Simalungun", "bts"},
+	{"Batak Toba", "bbc"},
+	{"Belarusian", "be"},
+	{"Bemba", "bem"},
+	{"Bengali", "bn"},
+	{"Betawi", "bew"},
+	{"Bhojpuri", "bho"},
+	{"Bikol", "bik"},
+	{"Bosnian", "bs"},
+	{"Breton", "br"},
 	{"Bulgarian", "bg"},
+	{"Buryat", "bua"},
+	{"Cantonese", "yue"},
+	{"Catalan", "ca"},
+	{"Cebuano", "ceb"},
+	{"Chamorro", "ch"},
+	{"Chechen", "ce"},
+	{"Chichewa", "ny"},
 	{"Chinese (Simplified)", "zh"},
 	{"Chinese (Traditional)", "zh-TW"},
+	{"Chokwe", "cjk"},
+	{"Chuvash", "cv"},
+	{"Corsican", "co"},
+	{"Crimean Tatar", "crh"},
 	{"Croatian", "hr"},
 	{"Czech", "cs"},
 	{"Danish", "da"},
+	{"Divehi", "dv"},
+	{"Dogri", "doi"},
+	{"Dombe", "dov"},
 	{"Dutch", "nl"},
+	{"Dzongkha", "dz"},
 	{"English", "en"},
+	{"Esperanto", "eo"},
 	{"Estonian", "et"},
+	{"Ewe", "ee"},
+	{"Faroese", "fo"},
+	{"Fijian", "fj"},
+	{"Filipino", "tl"},
 	{"Finnish", "fi"},
+	{"Fon", "fon"},
 	{"French", "fr"},
+	{"Frisian", "fy"},
+	{"Friulian", "fur"},
+	{"Fulani", "ff"},
+	{"Ga", "gaa"},
+	{"Galician", "gl"},
+	{"Georgian", "ka"},
 	{"German", "de"},
 	{"Greek", "el"},
+	{"Greenlandic", "kl"},
+	{"Guarani", "gn"},
+	{"Gujarati", "gu"},
+	{"Haitian Creole", "ht"},
+	{"Hakha Chin", "cnh"},
+	{"Hausa", "ha"},
+	{"Hawaiian", "haw"},
 	{"Hebrew", "he"},
+	{"Hiligaynon", "hil"},
 	{"Hindi", "hi"},
+	{"Hmong", "hmn"},
 	{"Hungarian", "hu"},
+	{"Hunsrik", "hrx"},
+	{"Iban", "iba"},
+	{"Icelandic", "is"},
+	{"Igbo", "ig"},
+	{"Ilocano", "ilo"},
 	{"Indonesian", "id"},
+	{"Irish", "ga"},
 	{"Italian", "it"},
+	{"Jamaican Patois", "jam"},
 	{"Japanese", "ja"},
+	{"Javanese", "jw"},
+	{"Jingpo", "kac"},
+	{"Kannada", "kn"},
+	{"Kanuri", "kr"},
+	{"Kapampangan", "pam"},
+	{"Kazakh", "kk"},
+	{"Khasi", "kha"},
+	{"Khmer", "km"},
+	{"Kiga", "cgg"},
+	{"Kikongo", "kg"},
+	{"Kinyarwanda", "rw"},
+	{"Kituba", "ktu"},
+	{"Kokborok", "trp"},
+	{"Komi", "kv"},
+	{"Konkani", "gom"},
 	{"Korean", "ko"},
+	{"Krio", "kri"},
+	{"Kurdish (Kurmanji)", "ku"},
+	{"Kurdish (Sorani)", "ckb"},
+	{"Kyrgyz", "ky"},
+	{"Lao", "lo"},
+	{"Latgalian", "ltg"},
+	{"Latin", "la"},
 	{"Latvian", "lv"},
+	{"Ligurian", "lij"},
+	{"Limburgish", "li"},
+	{"Lingala", "ln"},
 	{"Lithuanian", "lt"},
+	{"Lombard", "lmo"},
+	{"Luganda", "lg"},
+	{"Luo", "luo"},
+	{"Luxembourgish", "lb"},
+	{"Macedonian", "mk"},
+	{"Madurese", "mad"},
+	{"Maithili", "mai"},
+	{"Makassar", "mak"},
+	{"Malagasy", "mg"},
+	{"Malay", "ms"},
+	{"Malayalam", "ml"},
+	{"Maltese", "mt"},
+	{"Mam", "mam"},
+	{"Manx", "gv"},
+	{"Maori", "mi"},
+	{"Marathi", "mr"},
+	{"Marshallese", "mh"},
+	{"Marwadi", "mwr"},
+	{"Mauritian Creole", "mfe"},
+	{"Meadow Mari", "mhr"},
+	{"Meiteilon", "mni-Mtei"},
+	{"Minang", "min"},
+	{"Mizo", "lus"},
+	{"Mongolian", "mn"},
+	{"Myanmar", "my"},
+	{"NKo", "bm-Nkoo"},
+	{"Nahuatl", "nhe"},
+	{"Ndau", "ndc"},
+	{"Ndebele", "nr"},
+	{"Nepalbhasa", "new"},
+	{"Nepali", "ne"},
+	{"Northern Sotho", "nso"},
 	{"Norwegian", "no"},
+	{"Nuer", "nus"},
+	{"Occitan", "oc"},
+	{"Odia", "or"},
+	{"Oromo", "om"},
+	{"Ossetian", "os"},
+	{"Pangasinan", "pag"},
+	{"Papiamento", "pap"},
+	{"Pashto", "ps"},
 	{"Persian", "fa"},
 	{"Polish", "pl"},
 	{"Portuguese", "pt"},
+	{"Portuguese (Portugal)", "pt-PT"},
+	{"Punjabi", "pa"},
+	{"Punjabi (Shahmukhi)", "pa-Arab"},
+	{"Quechua", "qu"},
+	{"Romani", "rom"},
 	{"Romanian", "ro"},
+	{"Rundi", "rn"},
 	{"Russian", "ru"},
+	{"Sami (North)", "se"},
+	{"Samoan", "sm"},
+	{"Sango", "sg"},
+	{"Sanskrit", "sa"},
+	{"Santali", "sat"},
+	{"Scots Gaelic", "gd"},
 	{"Serbian", "sr"},
+	{"Sesotho", "st"},
+	{"Seychellois Creole", "crs"},
+	{"Shan", "shn"},
+	{"Shona", "sn"},
+	{"Sicilian", "scn"},
+	{"Silesian", "szl"},
+	{"Sindhi", "sd"},
+	{"Sinhala", "si"},
 	{"Slovak", "sk"},
 	{"Slovenian", "sl"},
+	{"Somali", "so"},
 	{"Spanish", "es"},
+	{"Sundanese", "su"},
+	{"Swahili", "sw"},
+	{"Swati", "ss"},
 	{"Swedish", "sv"},
+	{"Tahitian", "ty"},
+	{"Tajik", "tg"},
+	{"Tamazight", "ber"},
+	{"Tamil", "ta"},
+	{"Tatar", "tt"},
+	{"Telugu", "te"},
+	{"Tetum", "tet"},
 	{"Thai", "th"},
+	{"Tibetan", "bo"},
+	{"Tigrinya", "ti"},
+	{"Tiv", "tiv"},
+	{"Tok Pisin", "tpi"},
+	{"Tongan", "to"},
+	{"Tshiluba", "lua"},
+	{"Tsonga", "ts"},
+	{"Tswana", "tn"},
+	{"Tumbuka", "tum"},
 	{"Turkish", "tr"},
+	{"Turkmen", "tk"},
+	{"Tuvan", "tyv"},
+	{"Twi", "ak"},
+	{"Udmurt", "udm"},
 	{"Ukrainian", "uk"},
+	{"Urdu", "ur"},
+	{"Uyghur", "ug"},
+	{"Uzbek", "uz"},
+	{"Venda", "ve"},
+	{"Venetian", "vec"},
 	{"Vietnamese", "vi"},
+	{"Waray", "war"},
+	{"Welsh", "cy"},
+	{"Wolof", "wo"},
+	{"Xhosa", "xh"},
+	{"Yakut", "sah"},
+	{"Yiddish", "yi"},
+	{"Yoruba", "yo"},
+	{"Yucatec Maya", "yua"},
+	{"Zapotec", "zap"},
+	{"Zulu", "zu"},
 };
 
 static const std::vector<STranslateLanguage> s_vLibretranslateLanguages = {
@@ -409,16 +608,16 @@ int TranslateLanguageIndex(const std::vector<STranslateLanguage> &vLanguages, co
 	return 0;
 }
 
-static std::unique_ptr<ITranslateBackend> CreateTranslateBackend(IHttp &Http, const char *pText, const char *pTargetLang)
+static std::unique_ptr<ITranslateBackend> CreateTranslateBackend(IHttp &Http, const char *pText, const char *pSource, const char *pTargetLang)
 {
 	for(const STranslateBackendInfo &Backend : g_aTranslateBackends)
 	{
 		if(str_comp_nocase(g_Config.m_TcTranslateBackend, Backend.m_pValue) != 0)
 			continue;
 		if(str_comp_nocase(Backend.m_pValue, "libretranslate") == 0)
-			return std::make_unique<CTranslateBackendLibretranslate>(Http, pText, pTargetLang, Backend.m_pName);
+			return std::make_unique<CTranslateBackendLibretranslate>(Http, pText, pSource, pTargetLang, Backend.m_pName);
 		if(str_comp_nocase(Backend.m_pValue, "google") == 0)
-			return std::make_unique<CTranslateBackendGoogle>(Http, pText, pTargetLang, Backend.m_pName);
+			return std::make_unique<CTranslateBackendGoogle>(Http, pText, pSource, pTargetLang, Backend.m_pName);
 	}
 	return nullptr;
 }
@@ -449,7 +648,7 @@ void CTranslate::OnConsoleInit()
 
 void CTranslate::Translate(int Id, bool ShowProgress)
 {
-	if(Id < 0 || Id > (int)std::size(GameClient()->m_aClients))
+	if(Id < 0 || Id >= (int)std::size(GameClient()->m_aClients))
 	{
 		GameClient()->m_Chat.Echo("Not a valid ID");
 		return;
@@ -466,19 +665,15 @@ void CTranslate::Translate(int Id, bool ShowProgress)
 void CTranslate::Translate(const char *pName, bool ShowProgress)
 {
 	CChat::CLine *pLineBest = nullptr;
-	if(GameClient()->m_Chat.m_CurrentLine > 0)
+	if(GameClient()->m_Chat.m_aLines[GameClient()->m_Chat.m_CurrentLine].m_Initialized)
 	{
 		int ScoreBest = -1;
 		for(int i = 0; i < CChat::MAX_LINES; i++)
 		{
 			CChat::CLine *pLine = &GameClient()->m_Chat.m_aLines[((GameClient()->m_Chat.m_CurrentLine - i) + CChat::MAX_LINES) % CChat::MAX_LINES];
-			if(pLine->m_pTranslateResponse != nullptr)
+			if(!pLine->m_Initialized || pLine->m_pTranslateResponse || pLine->m_ClientId < 0 ||
+				pLine->m_ClientId == GameClient()->m_aLocalIds[0] || pLine->m_ClientId == GameClient()->m_aLocalIds[1])
 				continue;
-			if(pLine->m_ClientId == CChat::CLIENT_MSG)
-				continue;
-			for(int Id : GameClient()->m_aLocalIds)
-				if(pLine->m_ClientId == Id)
-					continue;
 			int Score = 0;
 			if(pName)
 			{
@@ -518,10 +713,13 @@ void CTranslate::Translate(CChat::CLine &Line, bool ShowProgress)
 	Job.m_pLine = &Line;
 	Job.m_pTranslateResponse = std::make_shared<CTranslateResponse>();
 	Job.m_pLine->m_pTranslateResponse = Job.m_pTranslateResponse;
+	Job.m_Manual = ShowProgress;
+	str_copy(Job.m_aTarget, g_Config.m_TcTranslateTarget);
 
-	Job.m_pBackend = CreateTranslateBackend(*Http(), Job.m_pLine->m_aText, g_Config.m_TcTranslateTarget);
+	Job.m_pBackend = CreateTranslateBackend(*Http(), Job.m_pLine->m_aText, g_Config.m_TcTranslateSource, g_Config.m_TcTranslateTarget);
 	if(!Job.m_pBackend)
 	{
+		Line.m_pTranslateResponse.reset();
 		GameClient()->m_Chat.Echo("Invalid translate backend");
 		return;
 	}
@@ -529,7 +727,7 @@ void CTranslate::Translate(CChat::CLine &Line, bool ShowProgress)
 	if(ShowProgress)
 	{
 		str_format(Job.m_pTranslateResponse->m_Text, sizeof(Job.m_pTranslateResponse->m_Text), TCLocalize("%s translating to %s", "translate"), Job.m_pBackend->Name(), g_Config.m_TcTranslateTarget);
-		Job.m_pLine->m_Time = time();
+		Job.m_pTranslateResponse->m_Pending = true;
 	}
 	else
 	{
@@ -539,28 +737,111 @@ void CTranslate::Translate(CChat::CLine &Line, bool ShowProgress)
 	m_vJobs.emplace_back(std::move(Job));
 
 	if(ShowProgress)
-		GameClient()->m_Chat.RebuildChat();
+		GameClient()->m_Chat.InvalidateLine(Line);
+}
+
+void CTranslate::OnStateChange(int NewState, int OldState)
+{
+	// Never send a pending translation to a different server.
+	m_vJobs.clear();
+}
+
+// Limit conversational substitutions to whole words in outgoing chat.
+// Preserve URLs, names, and unfamiliar words. This is not a second translator.
+static std::string ChatStyle(const char *pText, const char *pLang, bool Casual, bool Strip)
+{
+	static constexpr struct
+	{
+		const char *m_pLang;
+		const char *m_pWord;
+		const char *m_pShort;
+	} s_aShortcuts[] = {
+		{"en", "are", "r"}, {"en", "before", "b4"}, {"en", "tomorrow", "tmrw"},
+		{"en", "you", "u"}, {"en", "your", "ur"}, {"en", "please", "pls"},
+		{"en", "thanks", "thx"}, {"en", "okay", "ok"}, {"en", "sorry", "sry"},
+		{"es", "también", "tmb"}, {"es", "porque", "pq"}, {"es", "gracias", "grx"},
+		{"fr", "salut", "slt"}, {"fr", "merci", "mrc"}, {"fr", "beaucoup", "bcp"},
+		{"pt", "você", "vc"}, {"pt", "também", "tbm"}, {"pt", "porque", "pq"},
+		{"de", "vielleicht", "vllt"}, {"de", "okay", "ok"},
+		{"it", "comunque", "cmq"}, {"it", "grazie", "grz"},
+		{"ru", "спасибо", "спс"}, {"ru", "пожалуйста", "пж"}, {"ru", "привет", "прив"},
+		{"it", "comunque", "cmq"}, {"it", "grazie", "grz"}, {"it", "perché", "xké"},
+		{"nl", "alsjeblieft", "ajb"}, {"nl", "misschien", "mss"}, {"sv", "också", "oxå"},
+		{"uk", "дякую", "дяк"}, {"uk", "привіт", "прив"}, {"id", "tidak", "gak"},
+		{"ja", "ありがとう", "ありがと"}, {"ko", "감사합니다", "ㄱㅅ"}, {"zh", "谢谢", "谢啦"},
+		{"tr", "merhaba", "mrb"}, {"pl", "dzięki", "dz"},
+	};
+	std::string Result;
+	auto IsSeparator = [](int c) {
+		return c == '.' || c == '!' || c == '?' || c == ',' || c == ';' || c == ':' ||
+			c == 0x00a1 || c == 0x00bf || c == 0x3002 || c == 0xff01 || c == 0xff1f || c == 0xff0c;
+	};
+	while(*pText)
+	{
+		const char *pStart = pText;
+		int c = str_utf8_decode(&pText);
+		if(str_utf8_isspace(c))
+		{
+			Result.append(pStart, pText);
+			continue;
+		}
+		if(IsSeparator(c))
+		{
+			if(!Strip)
+				Result.append(pStart, pText);
+			continue;
+		}
+		const bool Url = str_startswith_nocase(pStart, "https://") || str_startswith_nocase(pStart, "http://");
+		while(*pText)
+		{
+			const char *pNext = pText;
+			c = str_utf8_decode(&pNext);
+			if(str_utf8_isspace(c) || (!Url && IsSeparator(c)))
+				break;
+			pText = pNext;
+		}
+		std::string Word(pStart, pText);
+		if(Casual && !Url)
+		{
+			for(const auto &Shortcut : s_aShortcuts)
+			{
+				if(str_comp_nocase(pLang, Shortcut.m_pLang) == 0 && str_utf8_comp_nocase(Word.c_str(), Shortcut.m_pWord) == 0)
+				{
+					Word = Shortcut.m_pShort;
+					break;
+				}
+			}
+		}
+		Result += Word;
+	}
+	return Result;
 }
 
 void CTranslate::OnRender()
 {
-	const auto Time = time();
+	bool WaitingForOutgoing = false;
 	auto ForEach = [&](CTranslateJob &Job) {
 		if(Job.m_IsOutgoing)
 		{
+			if(WaitingForOutgoing)
+				return false;
 			const std::optional<bool> Done = Job.m_pBackend->Update(*Job.m_pTranslateResponse);
 			if(!Done.has_value())
-				return false; // Keep ongoing tasks
-			if(*Done && Job.m_pTranslateResponse->m_Text[0] != '\0')
-				GameClient()->m_Chat.SendChat(Job.m_OutgoingTeam, Job.m_pTranslateResponse->m_Text);
-			else
 			{
-				// Translation failed (or came back empty): don't swallow the message, send it untranslated
-				char aBuf[sizeof(Job.m_pTranslateResponse->m_Text) + 64];
-				str_format(aBuf, sizeof(aBuf), TCLocalize("Translating your message failed, sending it untranslated: %s", "translate"), Job.m_pTranslateResponse->m_Text);
-				GameClient()->m_Chat.Echo(aBuf);
-				GameClient()->m_Chat.SendChat(Job.m_OutgoingTeam, Job.m_aOutgoingOriginalText);
+				WaitingForOutgoing = true;
+				return false;
 			}
+			std::string Result;
+			if(*Done)
+				Result = ChatStyle(Job.m_pTranslateResponse->m_Text, Job.m_aTarget, Job.m_Casual, Job.m_Strip);
+			const char *pStart = str_utf8_skip_whitespaces(Result.c_str());
+			if(!*pStart || *pStart == '/' || Result.size() >= MAX_CHAT_LENGTH)
+			{
+				// Never let translation turn a message into a server command.
+				GameClient()->m_Chat.Echo("Перевод недоступен или слишком длинный. Отправлен оригинал.");
+				Result = Job.m_aOutgoingOriginalText;
+			}
+			GameClient()->m_Chat.SendChatQueued(Result.c_str(), Job.m_OutgoingTeam);
 			return true;
 		}
 		if(Job.m_pLine->m_pTranslateResponse != Job.m_pTranslateResponse)
@@ -568,6 +849,7 @@ void CTranslate::OnRender()
 		const std::optional<bool> Done = Job.m_pBackend->Update(*Job.m_pTranslateResponse);
 		if(!Done.has_value())
 			return false; // Keep ongoing tasks
+		Job.m_pTranslateResponse->m_Pending = false;
 		if(*Done)
 		{
 			if(str_comp_nocase(Job.m_pLine->m_aText, Job.m_pTranslateResponse->m_Text) == 0) // Check for no translation difference
@@ -576,12 +858,14 @@ void CTranslate::OnRender()
 		else
 		{
 			char aBuf[sizeof(Job.m_pTranslateResponse->m_Text)];
-			str_format(aBuf, sizeof(aBuf), TCLocalize("%s to %s failed: %s", "translate"), Job.m_pBackend->Name(), g_Config.m_TcTranslateTarget, Job.m_pTranslateResponse->m_Text);
+			str_format(aBuf, sizeof(aBuf), TCLocalize("%s to %s failed: %s", "translate"), Job.m_pBackend->Name(), Job.m_aTarget, Job.m_pTranslateResponse->m_Text);
 			Job.m_pTranslateResponse->m_Error = true;
 			str_copy(Job.m_pTranslateResponse->m_Text, aBuf);
 		}
-		Job.m_pLine->m_Time = Time;
-		GameClient()->m_Chat.RebuildChat();
+		if(!*Done && !Job.m_Manual)
+			Job.m_pLine->m_pTranslateResponse.reset();
+		if(Job.m_Manual || (Job.m_pLine->m_pTranslateResponse && Job.m_pTranslateResponse->m_Text[0]))
+			GameClient()->m_Chat.InvalidateLine(*Job.m_pLine);
 		return true;
 	};
 	m_vJobs.erase(std::remove_if(m_vJobs.begin(), m_vJobs.end(), ForEach), m_vJobs.end());
@@ -591,7 +875,7 @@ void CTranslate::AutoTranslate(CChat::CLine &Line)
 {
 	if(!g_Config.m_TcTranslateAuto)
 		return;
-	if(Line.m_ClientId == CChat::CLIENT_MSG)
+	if(Line.m_ClientId < 0 || Line.m_TeamNumber == TEAM_WHISPER_SEND || Client()->State() != IClient::STATE_ONLINE || m_vJobs.size() >= 12)
 		return;
 	for(const int Id : GameClient()->m_aLocalIds)
 	{
@@ -604,7 +888,7 @@ void CTranslate::AutoTranslate(CChat::CLine &Line)
 bool CTranslate::ChatDoTranslateOutgoing(int Team, const char *pText)
 {
 	// Don't translate server commands (e.g. "/w name msg"), translating would break their syntax
-	if(!g_Config.m_TcTranslateOutgoing || pText[0] == '\0' || pText[0] == '/')
+	if(!g_Config.m_TcTranslateOutgoing || pText[0] == '\0' || *str_utf8_skip_whitespaces(pText) == '/')
 		return false;
 
 	if(m_vJobs.size() > 15)
@@ -616,10 +900,13 @@ bool CTranslate::ChatDoTranslateOutgoing(int Team, const char *pText)
 	CTranslateJob Job;
 	Job.m_IsOutgoing = true;
 	Job.m_OutgoingTeam = Team;
+	Job.m_Casual = g_Config.m_TcTranslateCasual;
+	Job.m_Strip = g_Config.m_TcTranslateStripPunctuation;
+	str_copy(Job.m_aTarget, g_Config.m_TcTranslateOutgoingTarget);
 	str_copy(Job.m_aOutgoingOriginalText, pText);
 	Job.m_pTranslateResponse = std::make_shared<CTranslateResponse>();
 
-	Job.m_pBackend = CreateTranslateBackend(*Http(), pText, g_Config.m_TcTranslateOutgoingTarget);
+	Job.m_pBackend = CreateTranslateBackend(*Http(), pText, g_Config.m_TcTranslateOutgoingSource, g_Config.m_TcTranslateOutgoingTarget);
 	if(!Job.m_pBackend)
 	{
 		GameClient()->m_Chat.Echo("Invalid translate backend");

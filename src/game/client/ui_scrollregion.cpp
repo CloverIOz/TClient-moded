@@ -1,6 +1,7 @@
 /* (c) Magnus Auvinen. See licence.txt in the root of the distribution for more information. */
 /* If you are missing that file, acquire a complete release at teeworlds.com.                */
 #include "ui_scrollregion.h"
+#include <engine/shared/config.h>
 
 #include <base/vmath.h>
 
@@ -36,6 +37,13 @@ void CScrollRegion::Begin(CUIRect *pClipRect, const CScrollRegionParams *pParams
 {
 	if(pParams)
 		m_Params = *pParams;
+	if(g_Config.m_BcMenuUiStyle && g_Config.m_BcMenuUiNewScrollbar)
+	{
+		m_Params.m_ScrollbarThickness = 13.0f;
+		m_Params.m_ScrollbarMargin = 3.0f;
+		m_Params.m_RailBgColor = ColorRGBA(1, 1, 1, 0.12f);
+		m_Params.m_SliderColor = ColorRGBA(0.76f, 0.89f, 0.95f, 0.8f);
+	}
 	m_ContentAreaRect = *pClipRect;
 
 	CUIRect ScrollbarBg = SplitContentArea();

@@ -1,4 +1,5 @@
 #include <base/log.h>
+#include <game/client/moded.h>
 #include <base/math.h>
 #include <base/types.h>
 
@@ -357,6 +358,12 @@ void CMenus::RenderSettingsTClient(CUIRect MainView)
 
 	MainView.HSplitTop(Margin, nullptr, &MainView);
 
+	if(g_Config.m_TcAnimations && g_Config.m_TcAnimSettings)
+	{
+		static int s_LastTab = -1;
+		static int64_t s_Start = 0;
+		MainView.y += 12.0f * Moded::Reveal(s_LastTab, s_CurCustomTab, s_Start, g_Config.m_TcAnimSettingsMs);
+	}
 	if(s_CurCustomTab == TCLIENT_TAB_SETTINGS)
 		RenderSettingsTClientSettings(MainView);
 	if(s_CurCustomTab == TCLIENT_TAB_BINDCHAT)
@@ -440,6 +447,7 @@ void CMenus::RenderSettingsTClientSettings(CUIRect MainView)
 	const int FontSelectedNew = Ui()->DoDropDown(&FontDropDownRect, FontSelectedOld, s_FontDropDownNames.data(), s_FontDropDownNames.size(), s_FontDropDownState);
 	if(FontSelectedOld != FontSelectedNew)
 	{
+		g_Config.m_BcMenuUiBetterFont = 0;
 		str_copy(g_Config.m_TcCustomFont, s_FontDropDownNames[FontSelectedNew]);
 		TextRender()->SetCustomFace(g_Config.m_TcCustomFont);
 

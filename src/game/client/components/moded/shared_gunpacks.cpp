@@ -1,0 +1,834 @@
+/* Copyright © 2026 BestProject Team */
+#include "shared_gunpacks.h"
+
+#include "shared_service.h"
+
+#include <base/hash.h>
+#include <base/io.h>
+#include <base/net.h>
+#include <base/secure.h>
+#include <base/str.h>
+#include <base/time.h>
+
+#include <engine/client.h>
+#include <engine/engine.h>
+#include <engine/gfx/image_loader.h>
+#include <engine/gfx/image_manipulation.h>
+#include <engine/http.h>
+#include <engine/image.h>
+#include <engine/shared/config.h>
+#include <engine/shared/jobs.h>
+#include <engine/shared/json.h>
+#include <engine/storage.h>
+
+#include <generated/client_data.h>
+#include <generated/protocol.h>
+
+#include <game/client/gameclient.h>
+
+#include <algorithm>
+#include <array>
+#include <cstdio>
+#include <cstring>
+#include <map>
+#include <string>
+#include <string_view>
+#include <vector>
+
+
+namespace
+{
+	constexpr unsigned MAX_PNG_SIZE = 3 * 1024 * 1024;
+	constexpr int MAX_PRESENCE_SIZE = 32 * 1024;
+	constexpr int MAX_CACHE_ENTRIES = 8;
+	constexpr size_t MAX_CACHE_BYTES = 24 * 1024 * 1024;
+	constexpr int64_t POLL_INTERVAL = 4 * time_freq();
+	constexpr int64_t ASSOCIATION_LIFETIME = 12 * time_freq();
+	constexpr int64_t RETRY_DELAY = 30 * time_freq();
+	constexpr int64_t RECENT_DRAW = 2 * time_freq();
+	constexpr int64_t SCAN_INTERVAL = time_freq() / 10;
+	constexpr int64_t TEXTURE_UPLOAD_INTERVAL = time_freq() / 60;
+
+	constexpr int HOOK_HEAD_TEXTURE = NUM_WEAPONS;
+	constexpr int HOOK_CHAIN_TEXTURE = NUM_WEAPONS + 1;
+	constexpr int FIRST_CURSOR_TEXTURE = NUM_WEAPONS + 2;
+	constexpr int NUM_PACK_TEXTURES = FIRST_CURSOR_TEXTURE + NUM_WEAPONS;
+
+	using CPackTextures = std::array<IGraphics::CTextureHandle, NUM_PACK_TEXTURES>;
+
+	const CDataSprite &PackSprite(int Index)
+	{
+		if(Index < NUM_WEAPONS)
+			return *g_pData->m_Weapons.m_aId[Index].m_pSpriteBody;
+		if(Index >= FIRST_CURSOR_TEXTURE)
+			return *g_pData->m_Weapons.m_aId[Index - FIRST_CURSOR_TEXTURE].m_pSpriteCursor;
+		return g_pData->m_aSprites[Index == HOOK_HEAD_TEXTURE ? SPRITE_HOOK_HEAD : SPRITE_HOOK_CHAIN];
+	}
+
+	IGraphics::CTextureHandle SharedTextureOrLocal(const CPackTextures *pPack, int Index, IGraphics::CTextureHandle Local)
+	{
+		if(pPack)
+		{
+			const auto Texture = (*pPack)[Index];
+			if(Texture.IsValid() && !Texture.IsNullTexture())
+				return Texture;
+		}
+		return Local;
+	}
+
+	bool IsLocal(const CGameClient &Game, int ClientId)
+	{
+		return ClientId == Game.m_Snap.m_LocalClientId || ClientId == Game.m_aLocalIds[0] ||
+		       (Game.Client()->DummyConnected() && ClientId == Game.m_aLocalIds[1]);
+	}
+
+	bool IsLowerHex(std::string_view Value)
+	{
+		return std::all_of(Value.begin(), Value.end(), [](char C) { return (C >= '0' && C <= '9') || (C >= 'a' && C <= 'f'); });
+	}
+
+	uint32_t ReadU32(const uint8_t *pData)
+	{
+		return (uint32_t(pData[0]) << 24) | (uint32_t(pData[1]) << 16) | (uint32_t(pData[2]) << 8) | pData[3];
+	}
+
+	bool DecodeAtlas(const uint8_t *pData, size_t Size, CImageInfo &Image, std::vector<uint8_t> *pFilteredPng = nullptr)
+	{
+		constexpr uint8_t aSignature[] = {137, 80, 78, 71, 13, 10, 26, 10};
+		if(Size < 45 || Size > MAX_PNG_SIZE || std::memcmp(pData, aSignature, sizeof(aSignature)) != 0 ||
+			ReadU32(pData + 8) != 13 || std::memcmp(pData + 12, "IHDR", 4) != 0)
+			return false;
+
+		const uint32_t Width = ReadU32(pData + 16);
+		const uint32_t Height = ReadU32(pData + 20);
+		if(Width == 0 || Width > 4096 || Width % 32 != 0 || Height == 0 || Height > 2048 || Height % 16 != 0)
+			return false;
+
+		std::vector<uint8_t> vFiltered(pData, pData + sizeof(aSignature) + 25);
+		vFiltered.reserve(Size);
+		bool HasImageData = false;
+		bool HasEnd = false;
+		for(size_t Offset = sizeof(aSignature) + 25; Size - Offset >= 12;)
+		{
+			const size_t ChunkSize = ReadU32(pData + Offset);
+			if(ChunkSize > Size - Offset - 12)
+				return false;
+			const size_t Next = Offset + ChunkSize + 12;
+			const std::string_view Type(reinterpret_cast<const char *>(pData + Offset + 4), 4);
+			if(Type == "IHDR")
+				return false;
+			if(Type == "IDAT")
+				HasImageData = true;
+			if(Type == "IEND")
+			{
+				if(ChunkSize != 0 || Next != Size || ReadU32(pData + Offset + 8) != 0xae426082)
+					return false;
+				HasEnd = true;
+			}
+			if(Type == "IDAT" || Type == "PLTE" || Type == "IEND" || Type == "tRNS")
+				vFiltered.insert(vFiltered.end(), pData + Offset, pData + Next);
+			else if((Type[0] & 32) == 0)
+				return false;
+			Offset = Next;
+		}
+		if(!HasImageData || !HasEnd)
+			return false;
+
+		CByteBufferReader Reader(vFiltered.data(), vFiltered.size());
+		int PngliteIncompatible = 0;
+		if(!CImageLoader::LoadPng(Reader, "shared gunpack", Image, PngliteIncompatible))
+			return false;
+		if(pFilteredPng)
+			*pFilteredPng = std::move(vFiltered);
+		return true;
+	}
+
+	std::vector<uint8_t> ReadPngBytes(IOHANDLE File)
+	{
+		if(!File)
+			return {};
+		const int64_t Length = io_length(File);
+		if(Length <= 0 || Length > MAX_PNG_SIZE)
+		{
+			io_close(File);
+			return {};
+		}
+		std::vector<uint8_t> vPng(Length);
+		const bool Complete = io_read(File, vPng.data(), Length) == Length;
+		unsigned char ExtraByte;
+		const bool AtEnd = io_read(File, &ExtraByte, 1) == 0;
+		io_close(File);
+		if(!Complete || !AtEnd)
+			return {};
+		return vPng;
+	}
+
+	class CReadLocalAtlasJob : public IJob
+	{
+		IStorage *m_pStorage;
+		std::string m_Path;
+
+		void Run() override
+		{
+			auto vPng = ReadPngBytes(m_pStorage->OpenFile(m_Path.c_str(), IOFLAG_READ, IStorage::TYPE_ALL));
+			CImageInfo Image;
+			if(!DecodeAtlas(vPng.data(), vPng.size(), Image) || Image.m_Format != CImageInfo::FORMAT_RGBA)
+				return;
+			sha256_str(sha256(vPng.data(), vPng.size()), m_aHash, sizeof(m_aHash));
+			m_vPng = std::move(vPng);
+		}
+
+	public:
+		CReadLocalAtlasJob(IStorage *pStorage, std::string_view Path) :
+			m_pStorage(pStorage), m_Path(Path) {}
+
+		char m_aHash[SHA256_MAXSTRSIZE] = {};
+		std::vector<uint8_t> m_vPng;
+	};
+
+	class CPrepareAtlasJob : public IJob
+	{
+		std::shared_ptr<IHttpRequest> m_pRequest;
+
+		void Run() override
+		{
+			CImageInfo Atlas;
+			unsigned char *pData;
+			size_t Size;
+			m_pRequest->Result(&pData, &Size);
+			m_Success = DecodeAtlas(pData, Size, Atlas);
+			m_pRequest.reset();
+			if(!m_Success)
+				return;
+			ConvertToRgba(Atlas);
+			for(int Index = 0; Index < NUM_PACK_TEXTURES; ++Index)
+			{
+				const auto &Sprite = PackSprite(Index);
+				const size_t GridX = Atlas.m_Width / Sprite.m_pSet->m_Gridx;
+				const size_t GridY = Atlas.m_Height / Sprite.m_pSet->m_Gridy;
+				CImageInfo &Image = m_aImages[Index];
+				Image.m_Format = CImageInfo::FORMAT_RGBA;
+				Image.m_Width = GridX * Sprite.m_W;
+				Image.m_Height = GridY * Sprite.m_H;
+				Image.Allocate();
+				Image.CopyRectFrom(Atlas, GridX * Sprite.m_X, GridY * Sprite.m_Y, Image.m_Width, Image.m_Height, 0, 0);
+				const size_t MaxWidth = 1024 / Sprite.m_pSet->m_Gridx * Sprite.m_W;
+				const size_t MaxHeight = 512 / Sprite.m_pSet->m_Gridy * Sprite.m_H;
+				if(Image.m_Width > MaxWidth || Image.m_Height > MaxHeight)
+					ResizeImage(Image, std::min(Image.m_Width, MaxWidth), std::min(Image.m_Height, MaxHeight));
+				const size_t ImageSize = Image.DataSize();
+				size_t Alpha = 3;
+				while(Alpha < ImageSize && Image.m_pData[Alpha] == 0)
+					Alpha += 4;
+				if(Alpha >= ImageSize)
+					Image.Free();
+			}
+		}
+
+	public:
+		explicit CPrepareAtlasJob(std::shared_ptr<IHttpRequest> pRequest) :
+			m_pRequest(std::move(pRequest)) {}
+
+		std::array<CImageInfo, NUM_PACK_TEXTURES> m_aImages;
+		bool m_Success = false;
+	};
+
+	size_t TextureCharge(const std::array<CImageInfo, NUM_PACK_TEXTURES> &aImages)
+	{
+		const auto Round = [](size_t Value) {
+			size_t Result = 1;
+			while(Result < Value)
+				Result *= 2;
+			return Result;
+		};
+		size_t Total = 0;
+		for(const auto &Image : aImages)
+			if(Image.m_pData)
+				Total += Round(Image.m_Width) * Round(Image.m_Height) * 4 * 2;
+		return Total;
+	}
+
+	int Status(const IHttpRequest &Request)
+	{
+		return Request.State() == EHttpState::DONE ? Request.StatusCode() : 0;
+	}
+
+	std::shared_ptr<IHttpRequest> DownloadPack(CGameClient &Game, const std::string &Endpoint, const std::string &Hash)
+	{
+		SHA256_DIGEST Digest;
+		if(sha256_from_str(&Digest, Hash.c_str()) != 0)
+			return nullptr;
+		auto pRequest = HttpGet((Endpoint + "/v1/packs/" + Hash).c_str());
+		pRequest->ExpectSha256(Digest);
+		return BestClientService::RunRequest(Game, Endpoint, std::move(pRequest), MAX_PNG_SIZE);
+	}
+}
+
+class CSharedGunpacks::CImpl
+{
+public:
+	struct SPeer
+	{
+		std::string m_Name;
+		std::string m_Hash;
+		int64_t m_LastDraw = 0;
+		bool m_AtRequest = false;
+	};
+
+	struct SCachedPack
+	{
+		CPackTextures m_aTextures;
+		size_t m_Bytes;
+		int64_t m_LastUsed;
+	};
+
+	std::array<SPeer, MAX_CLIENTS> m_aPeers;
+	std::map<std::string, SCachedPack> m_Cache;
+	std::map<std::string, int64_t> m_Retry;
+	size_t m_CacheBytes = 0;
+	int64_t m_NextRemoteScan = 0;
+	int m_NextSlot = 0;
+
+	std::string m_ConfigEndpoint;
+	std::string m_Endpoint;
+	std::string m_Room;
+	std::string m_Session;
+	int64_t m_Expires = 0;
+	int64_t m_NextPresence = 0;
+	std::shared_ptr<IHttpRequest> m_pPresence;
+	bool m_PresenceValid = false;
+	bool m_PresenceSent = false;
+	std::shared_ptr<IHttpRequest> m_pLeave;
+
+	std::string m_LocalPath;
+	std::string m_LocalHash;
+	std::vector<uint8_t> m_vLocalPng;
+	std::shared_ptr<CReadLocalAtlasJob> m_pLocalRead;
+	std::shared_ptr<IHttpRequest> m_pUpload;
+	bool m_LocalReadValid = false;
+	bool m_LocalReadAttempted = false;
+	bool m_UploadValid = false;
+	bool m_Uploading = false;
+	bool m_LocalConfirmed = false;
+	int64_t m_NextUpload = 0;
+
+	std::shared_ptr<IHttpRequest> m_pDownload;
+	std::shared_ptr<CPrepareAtlasJob> m_pPrepare;
+	std::string m_TransferHash;
+	SCachedPack m_StagedPack = {};
+	int m_StagedTexture = 0;
+	int64_t m_NextTextureUpload = 0;
+	std::vector<IGraphics::CTextureHandle> m_vRetired;
+	int64_t m_NextTextureRelease = 0;
+
+	bool CanDrawSharedPack(const CGameClient &Game, int ClientId) const
+	{
+		return !m_Session.empty() && Game.Client()->State() == IClient::STATE_ONLINE &&
+		       ClientId >= 0 && ClientId < MAX_CLIENTS && !IsLocal(Game, ClientId);
+	}
+
+	const CPackTextures *FindDrawnPack(int ClientId)
+	{
+		auto &Peer = m_aPeers[ClientId];
+		const int64_t Now = time_get();
+		Peer.m_LastDraw = Now;
+		if(Now >= m_Expires || Peer.m_Hash.empty())
+			return nullptr;
+		const auto Cached = m_Cache.find(Peer.m_Hash);
+		if(Cached == m_Cache.end())
+			return nullptr;
+		Cached->second.m_LastUsed = Now;
+		return &Cached->second.m_aTextures;
+	}
+
+	void RetireTextures(CPackTextures &aTextures)
+	{
+		for(const auto Texture : aTextures)
+			if(Texture.IsValid() && !Texture.IsNullTexture())
+				m_vRetired.push_back(Texture);
+		aTextures = {};
+	}
+
+	void ReleaseTextures(IGraphics &Graphics, int64_t Now, bool All = false)
+	{
+		if(Now < m_NextTextureRelease && !All)
+			return;
+		while(!m_vRetired.empty())
+		{
+			Graphics.UnloadTexture(&m_vRetired.back());
+			m_vRetired.pop_back();
+			m_NextTextureRelease = Now + TEXTURE_UPLOAD_INTERVAL;
+			if(!All)
+				break;
+		}
+	}
+
+	void ResetLocal()
+	{
+		m_LocalHash.clear();
+		std::vector<uint8_t>().swap(m_vLocalPng);
+		m_LocalReadValid = false;
+		m_LocalReadAttempted = false;
+		m_UploadValid = false;
+		m_LocalConfirmed = false;
+		m_NextUpload = 0;
+		if(m_pUpload)
+			m_pUpload->Abort();
+	}
+
+	std::string ScopeJson() const
+	{
+		return "{\"room\":\"" + m_Room + "\",\"session\":\"" + m_Session + "\"";
+	}
+
+	void EndScope(CGameClient &Game, bool SendLeave = true)
+	{
+		if(m_Session.empty())
+			return;
+		if(m_pPresence)
+			m_pPresence->Abort();
+		if(m_pDownload)
+			m_pDownload->Abort();
+		if(SendLeave && m_PresenceSent && (!m_pLeave || m_pLeave->Done()))
+		{
+			const std::string Body = ScopeJson() + "}";
+			m_pLeave = BestClientService::RunRequest(Game, m_Endpoint, HttpPostJson((m_Endpoint + "/v1/leave").c_str(), Body.c_str()), MAX_PRESENCE_SIZE);
+		}
+		m_PresenceValid = false;
+		m_PresenceSent = false;
+		m_Session.clear();
+		m_Room.clear();
+		m_TransferHash.clear();
+		m_Expires = 0;
+		m_NextPresence = 0;
+		m_NextSlot = 0;
+		m_NextRemoteScan = 0;
+		m_aPeers = {};
+		RetireTextures(m_StagedPack.m_aTextures);
+		m_StagedPack = {};
+		m_StagedTexture = 0;
+		m_NextTextureUpload = 0;
+		for(auto &Entry : m_Cache)
+			RetireTextures(Entry.second.m_aTextures);
+		m_Cache.clear();
+		m_Retry.clear();
+		m_CacheBytes = 0;
+		ResetLocal();
+	}
+
+	void TrackPlayers(const CGameClient &Game)
+	{
+		for(int Slot = 0; Slot < MAX_CLIENTS; ++Slot)
+		{
+			const std::string_view Name = Game.m_Snap.m_apPlayerInfos[Slot] ? Game.m_aClients[Slot].m_aName : "";
+			SPeer &Peer = m_aPeers[Slot];
+			if(Peer.m_Name != Name)
+			{
+				Peer = {};
+				Peer.m_Name = Name;
+			}
+		}
+	}
+
+	void ApplyPresence(const IHttpRequest &Request, int64_t Now)
+	{
+		if(Status(Request) != 200)
+			return;
+
+		unsigned char *pData;
+		size_t Size;
+		Request.Result(&pData, &Size);
+		if(!pData || Size == 0 || !BestClientService::IsShallowJson(pData, Size))
+			return;
+		json_settings Settings{};
+		Settings.max_memory = 256 * 1024;
+		char aError[json_error_max];
+		std::unique_ptr<json_value, decltype(&json_value_free)> pRoot(JsonParseEx(&Settings, reinterpret_cast<const char *>(pData), Size, aError), json_value_free);
+		if(!pRoot || pRoot->type != json_object)
+			return;
+		const json_value *pPlayers = json_object_get(pRoot.get(), "players");
+		if(pPlayers->type != json_array || json_array_length(pPlayers) > MAX_CLIENTS)
+			return;
+
+		std::array<bool, MAX_CLIENTS> aSeen{};
+		for(auto &Peer : m_aPeers)
+			Peer.m_Hash.clear();
+		for(int Index = 0; Index < json_array_length(pPlayers); ++Index)
+		{
+			const json_value *pPlayer = json_array_get(pPlayers, Index);
+			const json_value *pSlot = json_object_get(pPlayer, "slot");
+			if(pSlot->type != json_integer || pSlot->u.integer < 0 || pSlot->u.integer >= MAX_CLIENTS)
+				continue;
+			const int Slot = pSlot->u.integer;
+			SPeer &Peer = m_aPeers[Slot];
+			if(aSeen[Slot])
+			{
+				Peer.m_Hash.clear();
+				continue;
+			}
+			aSeen[Slot] = true;
+			if(!Peer.m_AtRequest)
+				continue;
+			const json_value *pName = json_object_get(pPlayer, "name");
+			const json_value *pHash = json_object_get(pPlayer, "hash");
+			if(pName->type != json_string || std::string_view(pName->u.string.ptr, pName->u.string.length) != Peer.m_Name ||
+				pHash->type != json_string || pHash->u.string.length != SHA256_MAXSTRSIZE - 1)
+				continue;
+			const std::string_view Hash(pHash->u.string.ptr, pHash->u.string.length);
+			if(IsLowerHex(Hash))
+				Peer.m_Hash = Hash;
+		}
+		m_Expires = Now + ASSOCIATION_LIFETIME;
+	}
+
+	bool IsLocalPresent(const CGameClient &Game) const
+	{
+		const int Main = Game.m_aLocalIds[0];
+		const int Dummy = Game.m_aLocalIds[1];
+		return (Main >= 0 && Main < MAX_CLIENTS && !m_aPeers[Main].m_Name.empty()) ||
+		       (Game.Client()->DummyConnected() && Dummy >= 0 && Dummy < MAX_CLIENTS && !m_aPeers[Dummy].m_Name.empty());
+	}
+
+	void UpdatePresence(CGameClient &Game, int64_t Now)
+	{
+		if(m_pPresence && m_pPresence->Done())
+		{
+			if(m_PresenceValid)
+				ApplyPresence(*m_pPresence, Now);
+			m_pPresence.reset();
+		}
+		if(m_pPresence || Now < m_NextPresence || (!m_PresenceSent && !IsLocalPresent(Game)))
+			return;
+
+		std::string Body = ScopeJson() + ",\"players\":[";
+		bool First = true;
+		for(int Role = 0; Role < NUM_DUMMIES; ++Role)
+		{
+			if(Role == 1 && !Game.Client()->DummyConnected())
+				continue;
+			const int Slot = Game.m_aLocalIds[Role];
+			if(Slot < 0 || Slot >= MAX_CLIENTS || m_aPeers[Slot].m_Name.empty() || (Role == 1 && Slot == Game.m_aLocalIds[0]))
+				continue;
+			char aEscapedName[MAX_NAME_LENGTH * 6 + 1];
+			EscapeJson(aEscapedName, sizeof(aEscapedName), m_aPeers[Slot].m_Name.c_str());
+			if(!First)
+				Body += ',';
+			First = false;
+			Body += "{\"slot\":" + std::to_string(Slot) + ",\"name\":\"" + aEscapedName + "\",\"hash\":\"" + (m_LocalConfirmed ? m_LocalHash : "") + "\"}";
+		}
+		Body += "]}";
+		for(auto &Peer : m_aPeers)
+			Peer.m_AtRequest = !Peer.m_Name.empty();
+		m_PresenceSent = true;
+		m_PresenceValid = true;
+		m_pPresence = BestClientService::RunRequest(Game, m_Endpoint, HttpPostJson((m_Endpoint + "/v1/presence").c_str(), Body.c_str()), MAX_PRESENCE_SIZE);
+		m_NextPresence = Now + POLL_INTERVAL;
+	}
+
+	void UpdateLocal(CGameClient &Game, int64_t Now)
+	{
+		if(m_pLocalRead && m_pLocalRead->Done())
+		{
+			if(m_LocalReadValid && m_pLocalRead->State() == IJob::STATE_DONE && !m_pLocalRead->m_vPng.empty())
+			{
+				m_vLocalPng = std::move(m_pLocalRead->m_vPng);
+				m_LocalHash = m_pLocalRead->m_aHash;
+			}
+			m_pLocalRead.reset();
+		}
+		if(!m_pLocalRead && !m_LocalReadAttempted && !m_LocalPath.empty() && IsLocalPresent(Game))
+		{
+			m_LocalReadValid = true;
+			m_LocalReadAttempted = true;
+			m_pLocalRead = std::make_shared<CReadLocalAtlasJob>(Game.Storage(), m_LocalPath);
+			Game.Engine()->AddJob(m_pLocalRead);
+		}
+
+		if(m_pUpload && m_pUpload->Done())
+		{
+			const int Code = m_UploadValid ? Status(*m_pUpload) : 0;
+			m_pUpload.reset();
+			if(m_UploadValid && !m_Uploading && Code == 404)
+			{
+				if(m_LocalConfirmed)
+					m_NextPresence = Now;
+				m_LocalConfirmed = false;
+				auto pPost = HttpPost((m_Endpoint + "/v1/packs/" + m_LocalHash).c_str(), m_vLocalPng.data(), m_vLocalPng.size());
+				pPost->Header("Content-Type: image/png");
+				m_pUpload = BestClientService::RunRequest(Game, m_Endpoint, std::move(pPost), MAX_PRESENCE_SIZE);
+				m_Uploading = true;
+			}
+			else if(m_UploadValid)
+			{
+				const bool Confirmed = Code == 200 || (m_Uploading && Code == 201);
+				if(Confirmed && !m_LocalConfirmed)
+					m_NextPresence = Now;
+				m_LocalConfirmed = m_LocalConfirmed || Confirmed;
+				m_NextUpload = Now + (Confirmed ? 300 * time_freq() : RETRY_DELAY);
+			}
+		}
+		if(!m_pUpload && !m_LocalHash.empty() && IsLocalPresent(Game) && Now >= m_NextUpload)
+		{
+			m_UploadValid = true;
+			m_Uploading = false;
+			m_pUpload = BestClientService::RunRequest(Game, m_Endpoint, HttpHead((m_Endpoint + "/v1/packs/" + m_LocalHash).c_str()), MAX_PNG_SIZE);
+		}
+	}
+
+	auto OldestPack()
+	{
+		return std::min_element(m_Cache.begin(), m_Cache.end(), [](const auto &Left, const auto &Right) {
+			return Left.second.m_LastUsed < Right.second.m_LastUsed;
+		});
+	}
+
+	bool MakeSpace(size_t Charge, int64_t Now)
+	{
+		if(Charge > MAX_CACHE_BYTES)
+			return false;
+		while(m_Cache.size() >= MAX_CACHE_ENTRIES || m_CacheBytes + Charge > MAX_CACHE_BYTES)
+		{
+			const auto Oldest = OldestPack();
+			if(Oldest == m_Cache.end() || Now - Oldest->second.m_LastUsed < RECENT_DRAW)
+				return false;
+			RetireTextures(Oldest->second.m_aTextures);
+			m_CacheBytes -= Oldest->second.m_Bytes;
+			m_Cache.erase(Oldest);
+		}
+		return true;
+	}
+
+	void MarkFailed(int64_t Now)
+	{
+		if(m_Retry.size() >= MAX_CLIENTS)
+		{
+			const auto First = std::min_element(m_Retry.begin(), m_Retry.end(), [](const auto &Left, const auto &Right) {
+				return Left.second < Right.second;
+			});
+			m_Retry.erase(First);
+		}
+		m_Retry[m_TransferHash] = Now + RETRY_DELAY;
+		m_TransferHash.clear();
+	}
+
+	void UpdateStagedPack(IGraphics &Graphics, int64_t Now)
+	{
+		const bool Wanted = Now < m_Expires && std::any_of(m_aPeers.begin(), m_aPeers.end(), [&](const SPeer &Peer) { return Peer.m_Hash == m_TransferHash; });
+		if(!Wanted || m_pPrepare->State() != IJob::STATE_DONE || !m_pPrepare->m_Success)
+		{
+			if(Wanted)
+				MarkFailed(Now);
+			else
+				m_TransferHash.clear();
+			RetireTextures(m_StagedPack.m_aTextures);
+		}
+		else
+		{
+			if(Now < m_NextTextureUpload || !m_vRetired.empty())
+				return;
+			auto &aImages = m_pPrepare->m_aImages;
+			if(m_StagedTexture == 0)
+			{
+				m_StagedPack.m_Bytes = TextureCharge(aImages);
+				if(!MakeSpace(m_StagedPack.m_Bytes, Now))
+				{
+					MarkFailed(Now);
+					m_pPrepare.reset();
+					return;
+				}
+				if(!m_vRetired.empty())
+					return;
+			}
+			CImageInfo &Image = aImages[m_StagedTexture];
+			if(Image.m_pData)
+				m_StagedPack.m_aTextures[m_StagedTexture] = Graphics.LoadTextureRawMove(Image, 0, PackSprite(m_StagedTexture).m_pName);
+			++m_StagedTexture;
+			m_NextTextureUpload = Now + TEXTURE_UPLOAD_INTERVAL;
+			if(m_StagedTexture < NUM_PACK_TEXTURES)
+				return;
+
+			m_StagedPack.m_LastUsed = Now;
+			m_CacheBytes += m_StagedPack.m_Bytes;
+			m_Cache.emplace(std::move(m_TransferHash), m_StagedPack);
+			m_TransferHash.clear();
+		}
+		m_pPrepare.reset();
+		m_StagedPack = {};
+		m_StagedTexture = 0;
+	}
+
+	void UpdateRemote(CGameClient &Game, int64_t Now)
+	{
+		if(m_pDownload && m_pDownload->Done())
+		{
+			if(!m_TransferHash.empty() && Status(*m_pDownload) == 200)
+			{
+				m_pPrepare = std::make_shared<CPrepareAtlasJob>(m_pDownload);
+				Game.Engine()->AddJob(m_pPrepare);
+			}
+			else if(!m_TransferHash.empty())
+				MarkFailed(Now);
+			m_pDownload.reset();
+		}
+		if(m_pPrepare && m_pPrepare->Done())
+			UpdateStagedPack(*Game.Graphics(), Now);
+
+		if(m_pDownload || m_pPrepare || Now >= m_Expires || Now < m_NextRemoteScan ||
+			(m_Cache.size() >= MAX_CACHE_ENTRIES && Now - OldestPack()->second.m_LastUsed < RECENT_DRAW))
+			return;
+		m_NextRemoteScan = Now + SCAN_INTERVAL;
+		for(int Count = 0; Count < MAX_CLIENTS; ++Count)
+		{
+			const int Slot = m_NextSlot;
+			m_NextSlot = (m_NextSlot + 1) % MAX_CLIENTS;
+			const SPeer &Peer = m_aPeers[Slot];
+			if(Peer.m_Hash.empty() || Peer.m_LastDraw == 0 || Now - Peer.m_LastDraw > RECENT_DRAW ||
+				IsLocal(Game, Slot) || m_Cache.contains(Peer.m_Hash))
+				continue;
+			const auto Retry = m_Retry.find(Peer.m_Hash);
+			if(Retry != m_Retry.end())
+			{
+				if(Now < Retry->second)
+					continue;
+				m_Retry.erase(Retry);
+			}
+			m_pDownload = DownloadPack(Game, m_Endpoint, Peer.m_Hash);
+			if(!m_pDownload)
+				continue;
+			m_TransferHash = Peer.m_Hash;
+			break;
+		}
+	}
+
+	void ReapInactive()
+	{
+		if(m_pLeave && m_pLeave->Done())
+			m_pLeave.reset();
+		if(!m_PresenceValid && m_pPresence && m_pPresence->Done())
+			m_pPresence.reset();
+		if(!m_UploadValid && m_pUpload && m_pUpload->Done())
+			m_pUpload.reset();
+		if(!m_LocalReadValid && m_pLocalRead && m_pLocalRead->Done())
+			m_pLocalRead.reset();
+		if(m_TransferHash.empty())
+		{
+			if(m_pDownload && m_pDownload->Done())
+				m_pDownload.reset();
+			if(m_pPrepare && m_pPrepare->Done())
+				m_pPrepare.reset();
+		}
+	}
+
+};
+
+CSharedGunpacks::CSharedGunpacks() :
+	m_pImpl(std::make_unique<CImpl>())
+{
+}
+
+CSharedGunpacks::~CSharedGunpacks() = default;
+
+void CSharedGunpacks::OnAssetLoaded(const char *pPath)
+{
+	auto &Impl = *m_pImpl;
+	const char *pLocalPath = pPath ? pPath : "";
+	if(Impl.m_LocalPath != pLocalPath || (pPath && !Impl.m_Session.empty()))
+	{
+		Impl.m_LocalPath = pLocalPath;
+		Impl.ResetLocal();
+		Impl.m_NextPresence = 0;
+	}
+}
+
+void CSharedGunpacks::OnUpdate(CGameClient &Game)
+{
+	auto &Impl = *m_pImpl;
+	Impl.ReapInactive();
+	if(!Impl.m_vRetired.empty())
+		Impl.ReleaseTextures(*Game.Graphics(), time_get());
+	if(!g_Config.m_TcSharedGunpacks || Game.Client()->State() != IClient::STATE_ONLINE)
+	{
+		Impl.EndScope(Game);
+		return;
+	}
+
+	if(Impl.m_ConfigEndpoint != g_Config.m_TcSharedGunpacksUrl)
+	{
+		Impl.EndScope(Game);
+		Impl.m_ConfigEndpoint = g_Config.m_TcSharedGunpacksUrl;
+		Impl.m_Endpoint = BestClientService::NormalizeEndpoint(Impl.m_ConfigEndpoint);
+		if(Impl.m_Endpoint.compare(0, 8, "https://") != 0)
+			Impl.m_Endpoint.clear();
+	}
+	if(Impl.m_Endpoint.empty())
+		return;
+
+	NETADDR Address = Game.Client()->ServerAddress();
+	Address.type &= NETTYPE_IPV4 | NETTYPE_IPV6;
+	if(Address.port == 0 || (Address.type != NETTYPE_IPV4 && Address.type != NETTYPE_IPV6))
+	{
+		Impl.EndScope(Game);
+		return;
+	}
+	char aRoom[NETADDR_MAXSTRSIZE];
+	net_addr_str(&Address, aRoom, sizeof(aRoom), true);
+	if(Impl.m_Room != aRoom)
+	{
+		Impl.EndScope(Game);
+		Impl.m_Room = aRoom;
+		Impl.m_Session = BestClientService::NewSession();
+		Impl.TrackPlayers(Game);
+	}
+
+	const int64_t Now = time_get();
+	Impl.UpdateLocal(Game, Now);
+	Impl.UpdatePresence(Game, Now);
+	Impl.UpdateRemote(Game, Now);
+}
+
+void CSharedGunpacks::OnNewSnapshot(CGameClient &Game)
+{
+	if(!m_pImpl->m_Session.empty())
+		m_pImpl->TrackPlayers(Game);
+}
+
+void CSharedGunpacks::OnStateChange(CGameClient &Game, int NewState)
+{
+	if(NewState != IClient::STATE_ONLINE)
+		m_pImpl->EndScope(Game);
+}
+
+void CSharedGunpacks::OnShutdown(CGameClient &Game)
+{
+	m_pImpl->EndScope(Game, false);
+	m_pImpl->ReapInactive();
+	m_pImpl->ReleaseTextures(*Game.Graphics(), time_get(), true);
+}
+
+IGraphics::CTextureHandle CSharedGunpacks::WeaponTexture(const CGameClient &Game, int ClientId, int Weapon, bool Ghost)
+{
+	auto &Impl = *m_pImpl;
+	const auto Local = Game.m_GameSkin.m_aSpriteWeapons[Weapon];
+	if(Ghost || !Impl.CanDrawSharedPack(Game, ClientId))
+		return Local;
+	return SharedTextureOrLocal(Impl.FindDrawnPack(ClientId), Weapon, Local);
+}
+
+CSharedGunpacks::SHookTextures CSharedGunpacks::HookTextures(const CGameClient &Game, int ClientId)
+{
+	auto &Impl = *m_pImpl;
+	const SHookTextures Local = {Game.m_GameSkin.m_SpriteHookHead, Game.m_GameSkin.m_SpriteHookChain};
+	if(!g_Config.m_TcSharedGunpacks || !Impl.CanDrawSharedPack(Game, ClientId))
+		return Local;
+	const auto *pPack = Impl.FindDrawnPack(ClientId);
+	return {SharedTextureOrLocal(pPack, HOOK_HEAD_TEXTURE, Local.m_Head), SharedTextureOrLocal(pPack, HOOK_CHAIN_TEXTURE, Local.m_Chain)};
+}
+
+IGraphics::CTextureHandle CSharedGunpacks::SpectatedCursorTexture(const CGameClient &Game, int ClientId, int Weapon)
+{
+	auto &Impl = *m_pImpl;
+	const auto Local = Game.m_GameSkin.m_aSpriteWeaponCursors[Weapon];
+	if(!g_Config.m_TcSharedGunpacks || !Impl.CanDrawSharedPack(Game, ClientId))
+		return Local;
+	return SharedTextureOrLocal(Impl.FindDrawnPack(ClientId), FIRST_CURSOR_TEXTURE + Weapon, Local);
+}

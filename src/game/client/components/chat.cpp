@@ -11,6 +11,7 @@
 
 #include <engine/editor.h>
 #include <engine/external/regex.h>
+#include <engine/font_icons.h>
 #include <engine/graphics.h>
 #include <engine/keys.h>
 #include <engine/shared/config.h>
@@ -104,17 +105,21 @@ void CChat::UnregisterCommand(const char *pName)
 	m_vServerCommands.erase(std::remove_if(m_vServerCommands.begin(), m_vServerCommands.end(), [pName](const CCommand &Command) { return str_comp(Command.m_aName, pName) == 0; }), m_vServerCommands.end());
 }
 
+void CChat::InvalidateLine(CLine &Line)
+{
+	TextRender()->DeleteTextContainer(Line.m_TextContainerIndex);
+	Graphics()->DeleteQuadContainer(Line.m_QuadContainerIndex);
+	Line.m_aYOffset[0] = -1.0f;
+	Line.m_aYOffset[1] = -1.0f;
+}
+
 void CChat::RebuildChat()
 {
 	for(auto &Line : m_aLines)
 	{
 		if(!Line.m_Initialized)
 			continue;
-		TextRender()->DeleteTextContainer(Line.m_TextContainerIndex);
-		Graphics()->DeleteQuadContainer(Line.m_QuadContainerIndex);
-		// recalculate sizes
-		Line.m_aYOffset[0] = -1.0f;
-		Line.m_aYOffset[1] = -1.0f;
+		InvalidateLine(Line);
 	}
 }
 
@@ -252,10 +257,43 @@ void CChat::OnInit()
 	Console()->Chain("cl_chat_width", ConchainChatWidth, this);
 }
 
+bool CChat::OnCursorMove(float x, float y, IInput::ECursorType CursorType)
+{
+	if(!IsActive())
+		return false;
+	Ui()->ConvertMouseMove(&x, &y, CursorType);
+	const float WindowHeight = std::max(1, Graphics()->WindowHeight());
+	m_Panel.m_Pos.x = std::clamp(m_Panel.m_Pos.x + x * 300.0f / WindowHeight, 0.0f, 300.0f * Graphics()->ScreenAspect());
+	m_Panel.m_Pos.y = std::clamp(m_Panel.m_Pos.y + y * 300.0f / WindowHeight, 0.0f, 300.0f);
+	return true;
+}
+
 bool CChat::OnInput(const IInput::CEvent &Event)
 {
 	if(m_Mode == MODE_NONE)
 		return false;
+
+	if(Event.m_Flags & IInput::FLAG_PRESS)
+	{
+		if(Event.m_Key == KEY_MOUSE_1)
+		{
+			m_Panel.m_Click = m_Panel.m_Pos;
+			return true;
+		}
+		if(m_Panel.m_List >= 0 && (Event.m_Key == KEY_MOUSE_WHEEL_UP || Event.m_Key == KEY_MOUSE_WHEEL_DOWN))
+		{
+			m_Panel.m_Scroll += Event.m_Key == KEY_MOUSE_WHEEL_UP ? -3 : 3;
+			return true;
+		}
+		if(m_Panel.m_Open && (Event.m_Key == KEY_ESCAPE || Event.m_Key == KEY_MOUSE_2))
+		{
+			if(m_Panel.m_List >= 0)
+				m_Panel.m_List = -1;
+			else
+				m_Panel.m_Open = false;
+			return true;
+		}
+	}
 
 	if(Event.m_Flags & IInput::FLAG_PRESS && Event.m_Key == KEY_ESCAPE)
 	{
@@ -545,6 +583,11 @@ void CChat::EnableMode(int Team)
 		m_CompletionChosen = -1;
 		m_CompletionUsed = false;
 		m_Input.Activate(EInputPriority::CHAT);
+		m_OpenedAt = time();
+		m_Panel = {};
+		m_Panel.m_Pos = vec2(150.0f * Graphics()->ScreenAspect(), 150.0f);
+		str_copy(m_aPreviousInput, m_Input.GetDisplayedString());
+		std::fill(std::begin(m_aTypedAt), std::end(m_aTypedAt), 0);
 	}
 }
 
@@ -553,6 +596,8 @@ void CChat::DisableMode()
 	if(m_Mode != MODE_NONE)
 	{
 		m_Mode = MODE_NONE;
+		m_Panel = {};
+		m_aPreviousInput[0] = '\0';
 		m_Input.Deactivate();
 	}
 }
@@ -1033,10 +1078,10 @@ void CChat::OnPrepareLines(float y)
 		const char *pTranslatedError = nullptr;
 		const char *pTranslatedText = nullptr;
 		const char *pTranslatedLanguage = nullptr;
-		if(Line.m_pTranslateResponse != nullptr && Line.m_pTranslateResponse->m_Text[0])
+		if(Line.m_pTranslateResponse && Line.m_pTranslateResponse->m_Shown && Line.m_pTranslateResponse->m_Text[0])
 		{
 			// If hidden and there is translated text
-			if(pText != Line.m_aText)
+			if(Line.m_ClientId == SERVER_MSG && pText != Line.m_aText)
 			{
 				pTranslatedError = TCLocalize("Translated text hidden due to streamer mode");
 			}
@@ -1098,10 +1143,6 @@ void CChat::OnPrepareLines(float y)
 					TextRender()->TextEx(&AppendCursor, pTranslatedLanguage);
 					TextRender()->TextEx(&AppendCursor, "]");
 				}
-				TextRender()->TextEx(&AppendCursor, "\n");
-				AppendCursor.m_FontSize *= 0.8f;
-				TextRender()->TextEx(&AppendCursor, pText);
-				AppendCursor.m_FontSize /= 0.8f;
 			}
 			else if(pTranslatedError)
 			{
@@ -1225,16 +1266,6 @@ void CChat::OnPrepareLines(float y)
 				TextRender()->CreateOrAppendTextContainer(Line.m_TextContainerIndex, &AppendCursor, pTranslatedLanguage);
 				TextRender()->CreateOrAppendTextContainer(Line.m_TextContainerIndex, &AppendCursor, "]");
 			}
-			ColorRGBA ColorSub = Color;
-			ColorSub.r *= 0.7f;
-			ColorSub.g *= 0.7f;
-			ColorSub.b *= 0.7f;
-			TextRender()->TextColor(ColorSub);
-			TextRender()->CreateOrAppendTextContainer(Line.m_TextContainerIndex, &AppendCursor, "\n");
-			AppendCursor.m_FontSize *= 0.8f;
-			TextRender()->CreateOrAppendTextContainer(Line.m_TextContainerIndex, &AppendCursor, pText);
-			AppendCursor.m_FontSize /= 0.8f;
-			TextRender()->TextColor(Color);
 		}
 		else if(pTranslatedError)
 		{
@@ -1280,6 +1311,249 @@ void CChat::OnPrepareLines(float y)
 	TextRender()->TextColor(TextRender()->DefaultTextColor());
 }
 
+// Time-based easing keeps animation independent of render or server tick rate.
+static float ChatEase(int64_t Age, int DurationMs)
+{
+	if(!g_Config.m_TcAnimations || DurationMs <= 0)
+		return 1.0f;
+	const float Left = 1.0f - std::clamp(Age * 1000.0f / (time_freq() * DurationMs), 0.0f, 1.0f);
+	return 1.0f - Left * Left * Left;
+}
+
+void CChat::UpdateTypingColors(bool Changed)
+{
+	m_vTypingColors.clear();
+	if(!g_Config.m_TcAnimations || !g_Config.m_TcAnimChatTyping || Input()->HasComposition())
+		return;
+	const int64_t Now = time();
+	const char *pText = m_Input.GetDisplayedString();
+	const int Length = str_length(pText);
+	if(Changed)
+	{
+		const int OldLength = str_length(m_aPreviousInput);
+		// Fade appended UTF-8 characters, never move the caret or delay input.
+		if(Length > OldLength && str_comp_num(pText, m_aPreviousInput, OldLength) == 0)
+			std::fill(m_aTypedAt + OldLength, m_aTypedAt + Length, Now);
+		else
+			std::fill(std::begin(m_aTypedAt), std::end(m_aTypedAt), 0);
+		str_copy(m_aPreviousInput, pText);
+	}
+	for(int i = 0; i < Length; i = str_utf8_forward(pText, i))
+	{
+		if(!m_aTypedAt[i])
+			continue;
+		const float Ease = ChatEase(Now - m_aTypedAt[i], g_Config.m_TcAnimChatTypingMs);
+		if(Ease >= 1.0f)
+			m_aTypedAt[i] = 0;
+		else
+			m_vTypingColors.emplace_back(i, 1, ColorRGBA(0.48f + 0.52f * Ease, 0.84f + 0.16f * Ease, 1.0f, 0.22f + 0.78f * Ease));
+	}
+}
+
+void CChat::RenderGlobe(const CUIRect &Rect, bool Selected, bool Hovered)
+{
+	TextRender()->SetFontPreset(EFontPreset::ICON_FONT);
+	SLabelProperties Props;
+	Props.SetColor(Selected ? ColorRGBA(0.34f, 0.78f, 1.0f, 1.0f) : ColorRGBA(1, 1, 1, Hovered ? 1.0f : 0.72f));
+	Ui()->DoLabel(&Rect, FontIcon::EARTH_AMERICAS, Rect.h * (Hovered ? 0.98f : 0.86f), TEXTALIGN_MC, Props);
+	TextRender()->SetFontPreset(EFontPreset::DEFAULT_FONT);
+}
+
+void CChat::RenderTranslatePanel(float Width, float InputY)
+{
+	if(GameClient()->m_GameConsole.IsActive() || GameClient()->m_Menus.IsActive())
+	{
+		m_Panel.m_Click.reset();
+		return;
+	}
+	const int64_t Now = time();
+	const vec2 Mouse = m_Panel.m_Pos;
+	auto Clicked = [&](const CUIRect &Rect) {
+		if(!m_Panel.m_Click || !Rect.Inside(*m_Panel.m_Click))
+			return false;
+		m_Panel.m_Click.reset();
+		return true;
+	};
+	const float GlobeX = Width * 0.5f - 7.0f;
+	const float Open = g_Config.m_TcAnimChatOpen ? ChatEase(Now - m_OpenedAt, 130) : 1.0f;
+	const float Size = 9.0f + 5.0f * Open;
+	const CUIRect Globe = {GlobeX + (14 - Size) / 2, std::min(InputY - 2.0f, 286.0f), Size, Size};
+	if(Clicked(Globe))
+	{
+		m_Panel.m_Open = !m_Panel.m_Open;
+		m_Panel.m_List = -1;
+		m_Panel.m_OpenedAt = Now;
+	}
+	const char *pHint = Globe.Inside(Mouse) ? "Языки и автоматический перевод чата" : nullptr;
+	RenderGlobe(Globe, m_Panel.m_Open || g_Config.m_TcTranslateAuto || g_Config.m_TcTranslateOutgoing, Globe.Inside(Mouse));
+
+	if(m_Panel.m_Open)
+	{
+		const float Progress = ChatEase(Now - m_Panel.m_OpenedAt, 155);
+		const float W = std::min(193.0f, Width - 8.0f);
+		const float H = 130.0f;
+		const float X = std::clamp(Globe.Center().x - W / 2.0f, 4.0f, Width - W - 4.0f);
+		const float Y = Globe.y - H - 3.0f + 9.0f * (1.0f - Progress);
+		const CUIRect Panel = {X, Y, W, H};
+		Panel.Draw(ColorRGBA(0.035f, 0.055f, 0.085f, 0.97f * Progress), IGraphics::CORNER_ALL, 5.0f);
+		const float Margin = 6.0f;
+		const float RowWidth = W - Margin * 2;
+		auto Row = [&](float Top) { return CUIRect{X + Margin, Y + Top, RowWidth, 13.0f}; };
+		const bool Listing = m_Panel.m_List >= 0;
+		auto Toggle = [&](int Index, int &Value, float Top, const char *pName, const char *pDescription) {
+			const CUIRect Area = Row(Top);
+			const bool Hovered = !Listing && Area.Inside(Mouse);
+			if(Hovered)
+				pHint = pDescription;
+			if(!Listing && Clicked(Area))
+				Value ^= 1;
+			const CUIRect Box = {Area.x, Area.y + 2.0f, 9.0f, 9.0f};
+			Box.Draw(ColorRGBA(1, 1, 1, Hovered ? 0.4f : 0.2f), IGraphics::CORNER_ALL, 2.0f);
+			float &Fill = m_Panel.m_aFill[Index];
+			const float Speed = g_Config.m_TcAnimations ? std::min(1.0f, Client()->RenderFrameTime() * 18.0f) : 1.0f;
+			Fill += (Value - Fill) * Speed;
+			if(Fill > 0.01f)
+			{
+				CUIRect Inner;
+				Box.Margin(4.5f - 3.4f * Fill, &Inner);
+				Inner.Draw(ColorRGBA(0.4f, 0.82f, 1.0f, Fill), IGraphics::CORNER_ALL, Fill * 1.4f);
+			}
+			CUIRect Label;
+			Area.VSplitLeft(13.0f, nullptr, &Label);
+			Ui()->DoLabel(&Label, pName, 7.2f, TEXTALIGN_ML);
+		};
+		Toggle(0, g_Config.m_TcTranslateAuto, 3.0f, "Входящие сообщения", "Переводить сообщения других игроков, включая личные");
+		Toggle(1, g_Config.m_TcTranslateOutgoing, 33.0f, "Мои сообщения", "Переводить текст перед отправкой. Команды с / пропускаются");
+		Toggle(2, g_Config.m_TcTranslateStripPunctuation, 63.0f, "Убирать знаки препинания", "Убирать пунктуацию в исходящем переводе");
+		Toggle(3, g_Config.m_TcTranslateCasual, 76.0f, "Разговорный стиль", "Чат-сокращения в некоторых языках, например you → u");
+
+		int Backend = 0;
+		for(size_t i = 0; i < g_aTranslateBackends.size(); ++i)
+			if(str_comp_nocase(g_aTranslateBackends[i].m_pValue, g_Config.m_TcTranslateBackend) == 0)
+				Backend = i;
+		const auto &vLanguages = g_aTranslateBackends[Backend].m_vLanguages;
+		char *apCodes[] = {g_Config.m_TcTranslateSource, g_Config.m_TcTranslateTarget, g_Config.m_TcTranslateOutgoingSource, g_Config.m_TcTranslateOutgoingTarget};
+		CUIRect aButtons[5];
+		for(int i = 0; i < 2; ++i)
+		{
+			const CUIRect Pair = Row(17.0f + 30.0f * i);
+			Pair.VSplitMid(&aButtons[i * 2], &aButtons[i * 2 + 1], 13.0f);
+			Ui()->DoLabel(&Pair, "→", 7.5f, TEXTALIGN_MC);
+		}
+		aButtons[4] = Row(92.0f);
+		// The two source selectors include an automatic detection entry.
+		auto OptionName = [&](int Field, int Option) {
+			if(Field == 4)
+				return g_aTranslateBackends[Option].m_pName;
+			if(Field % 2 == 0 && Option == 0)
+				return "Авто";
+			return vLanguages[Option - (Field % 2 == 0)].m_pName;
+		};
+		int aSelected[5] = {};
+		for(int i = 0; i < 5; ++i)
+		{
+			const bool Source = i % 2 == 0;
+			aSelected[i] = i == 4 ? Backend :
+				Source && str_comp_nocase(apCodes[i], "auto") == 0 ? 0 : TranslateLanguageIndex(vLanguages, apCodes[i]) + Source;
+			const CUIRect &Button = aButtons[i];
+			const bool Hovered = !Listing && Button.Inside(Mouse);
+			if(Hovered)
+				pHint = i == 4 ? "Сервис получает текст. LibreTranslate настраивается в TClient" :
+					 Source ? "Исходный язык. Авто определяет его по тексту" : "Язык перевода";
+			Button.Draw(ColorRGBA(0.65f, 0.82f, 1.0f, Hovered || m_Panel.m_List == i ? 0.42f : 0.22f), IGraphics::CORNER_ALL, 2.5f);
+			CUIRect Label, Arrow;
+			Button.VSplitRight(10.0f, &Label, &Arrow);
+			Ui()->DoLabel(&Label, OptionName(i, aSelected[i]), 6.6f, TEXTALIGN_MC);
+			TextRender()->SetFontPreset(EFontPreset::ICON_FONT);
+			Ui()->DoLabel(&Arrow, m_Panel.m_List == i ? FontIcon::CHEVRON_UP : FontIcon::CHEVRON_DOWN, 4.5f, TEXTALIGN_MC);
+			TextRender()->SetFontPreset(EFontPreset::DEFAULT_FONT);
+			if(!Listing && Clicked(Button))
+			{
+				m_Panel.m_List = i;
+				m_Panel.m_Scroll = std::max(aSelected[i] - 3, 0);
+				m_Panel.m_ListOpenedAt = Now;
+			}
+		}
+		const CUIRect Info = Row(108.0f);
+		SLabelProperties Dim;
+		Dim.SetColor(ColorRGBA(0.69f, 0.8f, 0.91f, 1.0f));
+		Ui()->DoLabel(&Info, "Текст для перевода получит выбранный сервис", 5.9f, TEXTALIGN_MC, Dim);
+
+		if(m_Panel.m_List >= 0)
+		{
+			const int Field = m_Panel.m_List;
+			const bool Source = Field % 2 == 0;
+			const int Count = Field == 4 ? (int)g_aTranslateBackends.size() : (int)vLanguages.size() + Source;
+			const int Rows = std::min(Count, 8);
+			m_Panel.m_Scroll = std::clamp(m_Panel.m_Scroll, 0, Count - Rows);
+			const CUIRect &Anchor = aButtons[Field];
+			const float Show = ChatEase(Now - m_Panel.m_ListOpenedAt, 125);
+			const float Height = Rows * 12.0f + 4.0f;
+			const CUIRect Popup = {Anchor.x, Anchor.y - Height - 1.0f + (1.0f - Show) * 8.0f, Anchor.w, Height};
+			Popup.Draw(ColorRGBA(0.13f, 0.18f, 0.24f, 0.99f), IGraphics::CORNER_ALL, 3.0f);
+			if(Count > Rows)
+			{
+				const CUIRect Track = {Popup.x + Popup.w - 5.0f, Popup.y + 2.0f, 4.0f, Height - 4.0f};
+				const float ThumbH = std::max(7.0f, Track.h * Rows / Count);
+				if(Clicked(Track) || (Track.Inside(Mouse) && Input()->KeyIsPressed(KEY_MOUSE_1)))
+				{
+					const float Pos = std::clamp((Mouse.y - Track.y - ThumbH / 2) / (Track.h - ThumbH), 0.0f, 1.0f);
+					m_Panel.m_Scroll = round_to_int(Pos * (Count - Rows));
+				}
+				const CUIRect Thumb = {Track.x + 1.0f, Track.y + (Track.h - ThumbH) * m_Panel.m_Scroll / (Count - Rows), 2.0f, ThumbH};
+				Thumb.Draw(ColorRGBA(1, 1, 1, 0.6f), IGraphics::CORNER_ALL, 1.0f);
+			}
+			for(int i = 0; i < Rows; ++i)
+			{
+				const int Option = m_Panel.m_Scroll + i;
+				const CUIRect Item = {Popup.x + 2, Popup.y + 2 + i * 12.0f, Popup.w - 7.0f, 12.0f};
+				if(Item.Inside(Mouse) || aSelected[Field] == Option)
+					Item.Draw(ColorRGBA(0.35f, 0.72f, 1.0f, Item.Inside(Mouse) ? 0.44f : 0.24f), IGraphics::CORNER_ALL, 2.0f);
+				Ui()->DoLabel(&Item, OptionName(Field, Option), 6.6f, TEXTALIGN_MC);
+				if(!Clicked(Item))
+					continue;
+				if(Field == 4)
+				{
+					str_copy(g_Config.m_TcTranslateBackend, g_aTranslateBackends[Option].m_pValue);
+					const auto &vNew = g_aTranslateBackends[Option].m_vLanguages;
+					for(int k = 0; k < 4; ++k)
+					{
+						const char *pCode = vNew[TranslateLanguageIndex(vNew, apCodes[k])].m_pCode;
+						if(str_comp_nocase(pCode, apCodes[k]) != 0)
+							str_copy(apCodes[k], k % 2 == 0 ? "auto" : pCode, sizeof(g_Config.m_TcTranslateTarget));
+					}
+				}
+				else
+					str_copy(apCodes[Field], Source && Option == 0 ? "auto" : vLanguages[Option - Source].m_pCode, sizeof(g_Config.m_TcTranslateTarget));
+				m_Panel.m_List = -1;
+				break;
+			}
+			if(m_Panel.m_Click && !Popup.Inside(*m_Panel.m_Click))
+				m_Panel.m_List = -1;
+		}
+		else if(m_Panel.m_Click && !Panel.Inside(*m_Panel.m_Click))
+			m_Panel.m_Open = false;
+	}
+	m_Panel.m_Click.reset();
+
+	if(m_Panel.m_pHint != pHint)
+	{
+		m_Panel.m_pHint = pHint;
+		m_Panel.m_HoverTime = Now;
+	}
+	if(g_Config.m_TcModedTips && pHint && Now - m_Panel.m_HoverTime > time_freq() / 3)
+	{
+		const float Fade = ChatEase(Now - m_Panel.m_HoverTime - time_freq() / 3, 130);
+		const float W = std::min(Width - 6.0f, TextRender()->TextWidth(6.0f, pHint) + 9.0f);
+		const CUIRect Tip = {std::clamp(Mouse.x + 6.0f, 3.0f, Width - W - 3.0f), std::max(2.0f, Mouse.y - 16.0f), W, 12.0f};
+		Tip.Draw(ColorRGBA(0.04f, 0.05f, 0.08f, 0.98f * Fade), IGraphics::CORNER_ALL, 3.0f);
+		SLabelProperties Props;
+		Props.SetColor(ColorRGBA(1, 1, 1, Fade));
+		Ui()->DoLabel(&Tip, pHint, 6.0f, TEXTALIGN_MC, Props);
+	}
+	RenderTools()->RenderCursor(Mouse, 12.0f);
+}
+
 void CChat::OnRender()
 {
 	if(Client()->State() != IClient::STATE_ONLINE && Client()->State() != IClient::STATE_DEMOPLAYBACK)
@@ -1311,16 +1585,16 @@ void CChat::OnRender()
 	// float y = 300.0f - 20.0f * FontSize() / 6.0f;
 
 	float ScaledFontSize = FontSize() * (8.0f / 6.0f);
+	if(IsActive() && g_Config.m_TcAnimations && g_Config.m_TcAnimChatOpen)
+		y += 14.0f * (1.0f - ChatEase(time() - m_OpenedAt, g_Config.m_TcAnimChatOpenMs));
+	const float InputY = y;
 	if(m_Mode != MODE_NONE)
 	{
 		// render chat input
 		CTextCursor InputCursor;
 		InputCursor.SetPosition(vec2(x, y));
 		InputCursor.m_FontSize = ScaledFontSize;
-		InputCursor.m_LineWidth = Width - 190.0f;
-
-		// TClient
-		InputCursor.m_LineWidth = std::max(Width - 190.0f, 190.0f);
+		InputCursor.m_LineWidth = Width * 0.5f - x - 10.0f;
 
 		if(m_Mode == MODE_ALL)
 			TextRender()->TextEx(&InputCursor, Localize("All"));
@@ -1345,7 +1619,8 @@ void CChat::OnRender()
 		const bool WasChanged = m_Input.WasChanged();
 		const bool WasCursorChanged = m_Input.WasCursorChanged();
 		const bool Changed = WasChanged || WasCursorChanged;
-		const STextBoundingBox BoundingBox = m_Input.Render(&InputCursorRect, InputCursor.m_FontSize, TEXTALIGN_TL, Changed, MessageMaxWidth, 0.0f);
+		UpdateTypingColors(WasChanged);
+		const STextBoundingBox BoundingBox = m_Input.Render(&InputCursorRect, InputCursor.m_FontSize, TEXTALIGN_TL, Changed, MessageMaxWidth, 0.0f, m_vTypingColors);
 
 		Graphics()->ClipDisable();
 
@@ -1384,7 +1659,11 @@ void CChat::OnRender()
 #else
 	if(!g_Config.m_ClShowChat)
 #endif
+	{
+		if(IsActive())
+			RenderTranslatePanel(Width, InputY);
 		return;
+	}
 
 	y -= ScaledFontSize;
 
@@ -1405,6 +1684,9 @@ void CChat::OnRender()
 		RealMsgPaddingY = 0;
 	}
 
+	CLine *pClickedLine = nullptr;
+	float Slide = 0.0f;
+	const bool Globes = IsActive() && !GameClient()->m_GameConsole.IsActive() && !GameClient()->m_Menus.IsActive();
 	for(int i = 0; i < MAX_LINES; i++)
 	{
 		CLine &Line = m_aLines[((m_CurrentLine - i) + MAX_LINES) % MAX_LINES];
@@ -1421,6 +1703,14 @@ void CChat::OnRender()
 
 		float Blend = Now > Line.m_Time + 14 * time_freq() && !m_PrevShowChat ? 1.0f - (Now - Line.m_Time - 14 * time_freq()) / (2.0f * time_freq()) : 1.0f;
 
+		if(g_Config.m_TcAnimations && g_Config.m_TcAnimChatMessage)
+		{
+			const float Progress = ChatEase(Now - Line.m_Time, g_Config.m_TcAnimChatMessageMs);
+			Blend *= Progress;
+			Slide += (1.0f - Progress) * Line.m_aYOffset[OffsetType];
+		}
+		const float RenderY = y + Slide;
+
 		// Draw backgrounds for messages in one batch
 		if(!g_Config.m_ClChatOld)
 		{
@@ -1428,7 +1718,7 @@ void CChat::OnRender()
 			if(Line.m_QuadContainerIndex != -1)
 			{
 				Graphics()->SetColor(color_cast<ColorRGBA>(ColorHSLA(g_Config.m_ClChatBackgroundColor, true)).WithMultipliedAlpha(Blend));
-				Graphics()->RenderQuadContainerEx(Line.m_QuadContainerIndex, 0, -1, 0, ((y + RealMsgPaddingY / 2.0f) - Line.m_TextYOffset));
+				Graphics()->RenderQuadContainerEx(Line.m_QuadContainerIndex, 0, -1, 0, ((RenderY + RealMsgPaddingY / 2.0f) - Line.m_TextYOffset));
 			}
 		}
 
@@ -1447,15 +1737,44 @@ void CChat::OnRender()
 				const CAnimState *pIdleState = CAnimState::GetIdle();
 				vec2 OffsetToMid;
 				CRenderTools::GetRenderTeeOffsetToRenderedTee(pIdleState, &TeeRenderInfo, OffsetToMid);
-				vec2 TeeRenderPos(x + (RealMsgPaddingX + TeeSize) / 2.0f, y + OffsetTeeY + FullHeightMinusTee / 2.0f + OffsetToMid.y);
+				vec2 TeeRenderPos(x + (RealMsgPaddingX + TeeSize) / 2.0f, RenderY + OffsetTeeY + FullHeightMinusTee / 2.0f + OffsetToMid.y);
 				RenderTools()->RenderTee(pIdleState, &TeeRenderInfo, EMOTE_NORMAL, vec2(1, 0.1f), TeeRenderPos, Blend);
 			}
 
 			const ColorRGBA TextColor = TextRender()->DefaultTextColor().WithMultipliedAlpha(Blend);
 			const ColorRGBA TextOutlineColor = TextRender()->DefaultTextOutlineColor().WithMultipliedAlpha(Blend);
-			TextRender()->RenderTextContainer(Line.m_TextContainerIndex, TextColor, TextOutlineColor, 0, (y + RealMsgPaddingY / 2.0f) - Line.m_TextYOffset);
+			TextRender()->RenderTextContainer(Line.m_TextContainerIndex, TextColor, TextOutlineColor, 0, (RenderY + RealMsgPaddingY / 2.0f) - Line.m_TextYOffset);
+		}
+		if(Globes && Line.m_ClientId >= 0 && Line.m_aText[0])
+		{
+			const float Size = std::min(11.0f, Line.m_aYOffset[OffsetType]);
+			const float Column = IsScoreBoardOpen ? std::max(85.0f, FontSize() * 85.0f / 6.0f) : g_Config.m_ClChatWidth;
+			const CUIRect Globe = {std::min(Width - Size - 2.0f, x + Column + 2.0f), RenderY, Size, Size};
+			const bool Shown = Line.m_pTranslateResponse && Line.m_pTranslateResponse->m_Shown && !Line.m_pTranslateResponse->m_Error;
+			RenderGlobe(Globe, Shown, !m_Panel.m_Open && Globe.Inside(m_Panel.m_Pos));
+			if(!m_Panel.m_Open && m_Panel.m_Click && Globe.Inside(*m_Panel.m_Click))
+			{
+				pClickedLine = &Line;
+				m_Panel.m_Click.reset();
+			}
 		}
 	}
+	if(pClickedLine)
+	{
+		auto &pResponse = pClickedLine->m_pTranslateResponse;
+		if(!pResponse || pResponse->m_Error)
+			GameClient()->m_Translate.Translate(*pClickedLine, true);
+		else
+		{
+			if(pResponse->m_Pending)
+				pResponse.reset();
+			else
+				pResponse->m_Shown = !pResponse->m_Shown;
+			InvalidateLine(*pClickedLine);
+		}
+	}
+	if(IsActive())
+		RenderTranslatePanel(Width, InputY);
 }
 
 void CChat::EnsureCoherentFontSize() const
@@ -1505,8 +1824,10 @@ void CChat::SendChat(int Team, const char *pLine)
 	Client()->SendPackMsgActive(&Msg, MSGFLAG_VITAL);
 }
 
-void CChat::SendChatQueued(const char *pLine)
+void CChat::SendChatQueued(const char *pLine, int Team)
 {
+	if(Team < 0)
+		Team = m_Mode == MODE_ALL ? 0 : 1;
 	if(!pLine || str_length(pLine) < 1)
 		return;
 
@@ -1514,7 +1835,7 @@ void CChat::SendChatQueued(const char *pLine)
 
 	if(m_LastChatSend + time_freq() < time())
 	{
-		SendChat(m_Mode == MODE_ALL ? 0 : 1, pLine);
+		SendChat(Team, pLine);
 		AddEntry = true;
 	}
 	else if(m_PendingChatCounter < 3)
@@ -1527,7 +1848,7 @@ void CChat::SendChatQueued(const char *pLine)
 	{
 		const int Length = str_length(pLine);
 		CHistoryEntry *pEntry = m_History.Allocate(sizeof(CHistoryEntry) + Length);
-		pEntry->m_Team = m_Mode == MODE_ALL ? 0 : 1;
+		pEntry->m_Team = Team;
 		str_copy(pEntry->m_aText, pLine, Length + 1);
 	}
 }

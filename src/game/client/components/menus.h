@@ -2,6 +2,7 @@
 /* If you are missing that file, acquire a complete release at teeworlds.com.                */
 #ifndef GAME_CLIENT_COMPONENTS_MENUS_H
 #define GAME_CLIENT_COMPONENTS_MENUS_H
+#include "moded/server_map_preview.h"
 
 #include <base/bytes.h>
 #include <base/str.h>
@@ -520,6 +521,7 @@ protected:
 	// found in menus_browser.cpp
 	int m_SelectedIndex;
 	bool m_ServerBrowserShouldRevealSelection;
+	CServerMapPreview m_ServerMapPreview;
 	std::vector<CUIElement *> m_avpServerBrowserUiElements[IServerBrowser::NUM_TYPES];
 	void RenderServerbrowserServerList(CUIRect View, bool &WasListboxItemActivated);
 	void RenderServerbrowserStatusBox(CUIRect StatusBox, bool WasListboxItemActivated);
@@ -563,6 +565,7 @@ protected:
 
 	// found in menus_settings.cpp
 	void RenderSettings(CUIRect MainView);
+	void RenderBestClient(CUIRect MainView);
 	bool RenderHslaScrollbars(CUIRect *pRect, unsigned int *pColor, bool Alpha, float DarkestLight);
 
 	// found in menus_settings_assets.cpp
@@ -725,6 +728,10 @@ public:
 		SETTINGS_MODED_VISUAL,
 		SETTINGS_MODED_GAMEPLAY,
 		SETTINGS_MODED_OTHER,
+		SETTINGS_BEST_VISUAL,
+		SETTINGS_BEST_GAMEPLAY,
+		SETTINGS_BEST_OTHER,
+		SETTINGS_BEST_TOGGLE,
 		SETTINGS_MODED_TOGGLE,
 		SETTINGS_LENGTH,
 	};
@@ -764,6 +771,8 @@ public:
 	SUIAnimator m_aAnimatorsSmallPage[SMALL_TAB_LENGTH];
 	SUIAnimator m_aAnimatorsSettingsTab[SETTINGS_LENGTH];
 	bool m_ModedExpanded = false;
+	bool m_BestExpanded = false;
+	float m_BestExpandProgress = 0.0f;
 	float m_ModedExpandProgress = 0.0f;
 
 	// DDRace

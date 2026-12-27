@@ -29,6 +29,11 @@
 
 // components
 #include "components/background.h"
+#include "components/bestclient/automargin.h"
+#include "components/bestclient/cloud_input.h"
+#include "components/bestclient/meow_input.h"
+#include "components/bestclient/next_input.h"
+#include "components/bestclient/snow_input.h"
 #include "components/binds.h"
 #include "components/broadcast.h"
 #include "components/camera.h"
@@ -60,6 +65,8 @@
 #include "components/particles.h"
 #include "components/players.h"
 #include "components/race_demo.h"
+#include "components/moded/shared_gunpacks.h"
+#include "components/moded/show_points.h"
 #include "components/scoreboard.h"
 #include "components/skins.h"
 #include "components/skins7.h"
@@ -192,8 +199,37 @@ public:
 	CImportantAlert m_ImportantAlert;
 	CDebugHud m_DebugHud;
 	CControls m_Controls;
+	CBcAutoMargin m_BcAutoMargin;
+	CCloudInput m_CloudInput;
+	BcInputs::CMeowInput m_MeowInput;
+	BcInputs::CNextInput m_NextInput;
+	BcInputs::CSnowInput m_SnowInput;
+	bool m_ReceivedPreInput = false;
+
+	bool IsCloudInputMode() const;
+	bool IsFastInputLocalClient(int ClientId) const;
+	bool IsMeowClientInputMode() const;
+	const CNetObj_PlayerInput &FastInput(int Dummy) const;
+	int MeowClientSelfTicks(bool SnowHookLogic) const;
+	int MeowClientOthersTicks(bool SnowHookLogic) const;
+	vec2 GetMeowClientFastPos(int ClientId);
+	vec2 GetMeowClientSmoothPos(int ClientId);
+	vec2 GetMeowClientFreezePos(int ClientId);
+	void ApplySnowRenderOffset(bool Local, bool HookLogic, bool HookLinked, int &Tick, float &Intra) const;
+
+	struct CInputCorrection
+	{
+		vec2 m_Offset{0.0f, 0.0f};
+		vec2 m_Sample{0.0f, 0.0f};
+		int m_Tick = -1;
+		int64_t m_Time = 0;
+	};
+	CInputCorrection m_aAstraCorrections[MAX_CLIENTS]{};
+	CInputCorrection m_aFCorrections[MAX_CLIENTS]{};
 	CEffects m_Effects;
 	CScoreboard m_Scoreboard;
+	CSharedGunpacks m_SharedGunpacks;
+	CShowPoints m_ShowPoints;
 	CStatboard m_Statboard;
 	CSounds m_Sounds;
 	CEmoticon m_Emoticon;

@@ -36,6 +36,8 @@ class CScoreboard : public CComponent
 	const char *GetTeamName(int Team) const;
 
 	bool m_Active;
+	float m_OpenProgress = 0.0f;
+	float m_LastScale = 0.0f;
 
 	IGraphics::CTextureHandle m_DeadTeeTexture;
 
@@ -83,6 +85,8 @@ class CScoreboard : public CComponent
 		CCachedText m_ScoreMillis;
 		CCachedText m_Name;
 		CCachedText m_MuteMark;
+		CCachedText m_FriendMark;
+		CCachedText m_Points;
 		CCachedText m_ReadyMark;
 		CCachedText m_Clan;
 		CCachedText m_Ping;
@@ -94,6 +98,7 @@ class CScoreboard : public CComponent
 	CCachedText m_HeadlineScore;
 	CCachedText m_HeadlineName;
 	CCachedText m_HeadlineClan;
+	CCachedText m_HeadlinePoints;
 	CCachedText m_HeadlinePing;
 
 	void ResetTexts();

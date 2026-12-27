@@ -55,6 +55,8 @@ public:
 	bool m_RenderInvalidTiles;
 	bool m_TileAndQuadBuffering;
 	bool m_RenderTileBorder;
+	float m_PreviewAspect = 0;
+	vec2 m_TileLimit = vec2(0, 0);
 	bool m_DebugRenderGroupClips;
 	bool m_DebugRenderQuadClips;
 	bool m_DebugRenderClusterClips;

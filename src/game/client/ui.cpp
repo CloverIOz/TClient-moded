@@ -1,5 +1,6 @@
 /* (c) Magnus Auvinen. See licence.txt in the root of the distribution for more information. */
 /* If you are missing that file, acquire a complete release at teeworlds.com.                */
+#include <game/client/moded.h>
 #include "ui.h"
 
 #include "ui_scrollregion.h"
@@ -452,7 +453,7 @@ float CUi::ButtonColorMul(const void *pId)
 
 const CUIRect *CUi::Screen()
 {
-	m_Screen.h = 600.0f;
+	m_Screen.h = 60000.0f / std::clamp(g_Config.m_UiScale, 50, 110);
 	m_Screen.w = Graphics()->ScreenAspect() * m_Screen.h;
 	return &m_Screen;
 }
@@ -555,6 +556,17 @@ int CUi::DoButtonLogic(const void *pId, int Checked, const CUIRect *pRect, const
 
 	if(Inside && NoRelevantButtonsPressed)
 		SetHotItem(pId);
+
+	if(g_Config.m_TcAnimations && g_Config.m_TcAnimSettings && pRect->h >= 6 && pRect->w >= 6)
+	{
+		const float Press = Moded::Animate(pId, 1, ActiveItem() == pId || ReturnValue, 90);
+		if(Press > 0.001f)
+		{
+			CUIRect Glow;
+			pRect->Margin(1.5f * (1.0f - Press), &Glow);
+			Glow.Draw(ColorRGBA(0.61f, 0.87f, 1.0f, 0.22f * Press), IGraphics::CORNER_ALL, 4.0f);
+		}
+	}
 
 	return ReturnValue;
 }
@@ -1420,10 +1432,11 @@ float CUi::DoScrollbarH(const void *pId, const CUIRect *pRect, float Current, co
 	if(pColorInner)
 		Rail = *pRect;
 	else
-		pRect->HMargin(5.0f, &Rail);
+		pRect->HMargin(g_Config.m_BcMenuUiStyle && g_Config.m_BcMenuUiNewScrollbar ? 1.0f : 5.0f, &Rail);
 
 	CUIRect Handle;
-	Rail.VSplitLeft(pColorInner ? 8.0f : std::clamp(33.0f, Rail.h, Rail.w / 3.0f), &Handle, nullptr);
+	const bool Filled = !pColorInner && g_Config.m_BcMenuUiStyle && g_Config.m_BcMenuUiNewScrollbar;
+	Rail.VSplitLeft(pColorInner ? 8.0f : Filled ? 0.0f : std::clamp(33.0f, std::min(Rail.h, Rail.w / 3.0f), Rail.w / 3.0f), &Handle, nullptr);
 	Handle.x += (Rail.w - Handle.w) * Current;
 
 	CUIRect HandleArea = Handle;
@@ -1505,6 +1518,14 @@ float CUi::DoScrollbarH(const void *pId, const CUIRect *pRect, float Current, co
 		Slider.Margin(2.0f, &Slider);
 		Slider.Draw(pColorInner->Multiply(HandleColor), IGraphics::CORNER_ALL, 3.0f);
 	}
+	else if(Filled)
+	{
+		Rail.Draw(ColorRGBA(1, 1, 1, 0.22f), IGraphics::CORNER_ALL, 4.0f);
+		CUIRect Fill = Rail;
+		Fill.w *= ReturnValue;
+		if(Fill.w > 0.5f)
+			Fill.Draw(ColorRGBA(1, 1, 1, Grabbed ? 0.57f : 0.4f), IGraphics::CORNER_ALL, std::min(Fill.w / 2, 4.0f));
+	}
 	else
 	{
 		Rail.Draw(ColorRGBA(1.0f, 1.0f, 1.0f, 0.25f), IGraphics::CORNER_ALL, Rail.h / 2.0f);
@@ -1562,9 +1583,18 @@ bool CUi::DoScrollbarOption(const void *pId, int *pOption, const CUIRect *pRect,
 		pRect->VSplitMid(&Label, &ScrollBar, std::min(10.0f, pRect->w * 0.05f));
 
 	const float FontSize = Label.h * CUi::ms_FontmodHeight * 0.8f;
-	DoLabel(&Label, aBuf, FontSize, TEXTALIGN_ML);
+	const bool Filled = g_Config.m_BcMenuUiStyle && g_Config.m_BcMenuUiNewScrollbar;
+	DoLabel(&Label, Filled ? pStr : aBuf, FontSize, TEXTALIGN_ML);
 
 	Value = pScale->ToAbsolute(DoScrollbarH(pId, &ScrollBar, pScale->ToRelative(Value, Min, Max)), Min, Max);
+	if(Filled)
+	{
+		if(Infinite && Value == Max)
+			str_copy(aBuf, "∞");
+		else
+			str_format(aBuf, sizeof(aBuf), "%i%s", Value, pSuffix);
+		DoLabel(&ScrollBar, aBuf, FontSize, TEXTALIGN_MC);
+	}
 	if(NoClampValue && ((Value == Min && PrevValue < Min) || (Value == Max && PrevValue > Max)))
 	{
 		Value = PrevValue; // use previous out of range value instead if the scrollbar is at the edge

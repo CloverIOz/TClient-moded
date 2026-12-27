@@ -29,6 +29,7 @@ class CNamePlateData
 public:
 	bool m_Local; // TClient
 	bool m_InGame;
+	int m_X100 = 0;
 	ColorRGBA m_Color;
 	bool m_ShowName;
 	char m_aName[std::max((size_t)MAX_NAME_LENGTH, (size_t)protocol7::MAX_NAME_ARRAY_SIZE)];
@@ -373,6 +374,34 @@ protected:
 
 public:
 	CNamePlatePartName(CGameClient &This) :
+		CNamePlatePartText(This) {}
+};
+
+class CNamePlatePartCoordinate : public CNamePlatePartText
+{
+	int m_X100 = 0;
+	float m_FontSize = -1.0f;
+
+protected:
+	bool UpdateNeeded(CGameClient &This, const CNamePlateData &Data) override
+	{
+		m_Visible = Data.m_InGame && g_Config.m_TcShowTeeCoords;
+		m_Color = ColorRGBA(1.0f, 1.0f, 1.0f, Data.m_Color.a);
+		return m_Visible && (m_FontSize != Data.m_FontSize || m_X100 != Data.m_X100);
+	}
+	void UpdateText(CGameClient &This, const CNamePlateData &Data) override
+	{
+		m_FontSize = Data.m_FontSize;
+		m_X100 = Data.m_X100;
+		char aText[32];
+		str_format(aText, sizeof(aText), "X:%.2f", m_X100 / 100.0f);
+		CTextCursor Cursor;
+		Cursor.m_FontSize = m_FontSize;
+		This.TextRender()->CreateOrAppendTextContainer(m_TextContainerIndex, &Cursor, aText);
+	}
+
+public:
+	CNamePlatePartCoordinate(CGameClient &This) :
 		CNamePlatePartText(This) {}
 };
 
@@ -730,6 +759,9 @@ private:
 		AddPart<CNamePlatePartName>(This);
 		AddPart<CNamePlatePartNewLine>(This);
 
+		AddPart<CNamePlatePartCoordinate>(This);
+		AddPart<CNamePlatePartNewLine>(This);
+
 		AddPart<CNamePlatePartClan>(This);
 		AddPart<CNamePlatePartNewLine>(This);
 
@@ -859,6 +891,8 @@ void CNamePlates::RenderNamePlateGame(vec2 Position, const CNetObj_PlayerInfo *p
 	const bool OtherTeam = GameClient()->IsOtherTeam(pPlayerInfo->m_ClientId);
 
 	Data.m_InGame = true;
+	if(g_Config.m_TcShowTeeCoords)
+		Data.m_X100 = round_to_int(Position.x / 32.0f * 100.0f);
 
 	Data.m_ShowName = pPlayerInfo->m_Local ? g_Config.m_ClNamePlatesOwn : g_Config.m_ClNamePlates;
 	str_copy(Data.m_aName, GameClient()->m_aClients[pPlayerInfo->m_ClientId].m_aName);
@@ -1090,7 +1124,7 @@ void CNamePlates::OnRender()
 	if(IVideo::Current())
 		ShowDirection = g_Config.m_ClVideoShowDirection;
 #endif
-	if(!g_Config.m_ClNamePlates && !g_Config.m_ClNamePlatesOwn && ShowDirection == 0)
+	if(!g_Config.m_ClNamePlates && !g_Config.m_ClNamePlatesOwn && ShowDirection == 0 && !g_Config.m_TcShowTeeCoords)
 		return;
 
 	for(int i = 0; i < MAX_CLIENTS; i++)

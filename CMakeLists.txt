@@ -2769,6 +2769,20 @@ if(CLIENT)
     component.h
     components/background.cpp
     components/background.h
+    components/bestclient/automargin.cpp
+    components/bestclient/automargin.h
+    components/bestclient/cloud_input.cpp
+    components/bestclient/cloud_input.h
+    components/bestclient/inputs.cpp
+    components/bestclient/inputs.h
+    components/bestclient/meow_input.cpp
+    components/bestclient/meow_input.h
+    components/bestclient/next_input.cpp
+    components/bestclient/next_input.h
+    components/bestclient/nova_input.cpp
+    components/bestclient/nova_input.h
+    components/bestclient/snow_input.cpp
+    components/bestclient/snow_input.h
     components/binds.cpp
     components/binds.h
     components/broadcast.cpp
@@ -2825,6 +2839,7 @@ if(CLIENT)
     components/menu_background.h
     components/menus.cpp
     components/menus.h
+    components/menus_bestclient.cpp
     components/menus_browser.cpp
     components/menus_demo.cpp
     components/menus_ingame.cpp
@@ -2846,6 +2861,17 @@ if(CLIENT)
     components/menus_settings_tee7.cpp
     components/menus_start.cpp
     components/menus_start.h
+    components/moded/cache_path.cpp
+    components/moded/cache_path.h
+    components/moded/http_json.h
+    components/moded/server_map_preview.cpp
+    components/moded/server_map_preview.h
+    components/moded/shared_gunpacks.cpp
+    components/moded/shared_gunpacks.h
+    components/moded/shared_service.cpp
+    components/moded/shared_service.h
+    components/moded/show_points.cpp
+    components/moded/show_points.h
     components/motd.cpp
     components/motd.h
     components/nameplates.cpp
@@ -2923,6 +2949,8 @@ if(CLIENT)
     laser_data.h
     lineinput.cpp
     lineinput.h
+    moded.cpp
+    moded.h
     multiview.cpp
     pickup_data.cpp
     pickup_data.h

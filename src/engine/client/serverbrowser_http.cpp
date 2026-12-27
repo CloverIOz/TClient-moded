@@ -493,6 +493,15 @@ bool CServerBrowserHttp::Parse(json_value *pJson, std::vector<CServerInfo> *pvSe
 		}
 		CServerInfo SetInfo = ParsedInfo;
 		SetInfo.m_Location = ParsedLocation;
+		const json_value &MapSha = Info["map"]["sha256"];
+		const json_value &MapSize = Info["map"]["size"];
+		if(MapSha.type == json_string && MapSha.u.string.length == 64 &&
+			sha256_from_str(&SetInfo.m_MapSha256, MapSha.u.string.ptr) == 0)
+		{
+			SetInfo.m_HasMapSha256 = true;
+			if(MapSize.type == json_integer && MapSize.u.integer > 0 && MapSize.u.integer <= 64ll * 1024 * 1024)
+				SetInfo.m_MapSize = (int)MapSize.u.integer;
+		}
 		SetInfo.m_NumAddresses = 0;
 		bool GotVersion6 = false;
 		for(unsigned int a = 0; a < Addresses.u.array.length; a++)

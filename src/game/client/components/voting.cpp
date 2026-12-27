@@ -430,5 +430,13 @@ void CVoting::RenderBars(CUIRect Bars) const
 			Bars.VSplitRight(Bars.w * m_No / m_Total, nullptr, &NoArea);
 			NoArea.Draw(ColorRGBA(0.9f, 0.2f, 0.2f, 0.85f), IGraphics::CORNER_ALL, NoArea.h / 2.0f);
 		}
+		if(g_Config.m_TcShowVotePercentage && m_Total > 0)
+		{
+			char aPercent[16];
+			str_format(aPercent, sizeof(aPercent), "%d%%", (m_Yes * 100 + m_Total / 2) / m_Total);
+			Ui()->DoLabel(&Bars, aPercent, Bars.h, TEXTALIGN_ML);
+			str_format(aPercent, sizeof(aPercent), "%d%%", (m_No * 100 + m_Total / 2) / m_Total);
+			Ui()->DoLabel(&Bars, aPercent, Bars.h, TEXTALIGN_MR);
+		}
 	}
 }

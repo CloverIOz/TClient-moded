@@ -1,6 +1,7 @@
 /* (c) Magnus Auvinen. See licence.txt in the root of the distribution for more information. */
 /* If you are missing that file, acquire a complete release at teeworlds.com.                */
 
+#include <game/client/moded.h>
 #include "menus.h"
 
 #include <base/color.h>
@@ -125,13 +126,20 @@ int CMenus::DoButton_Toggle(const void *pId, int Checked, const CUIRect *pRect, 
 int CMenus::DoButton_Menu(CButtonContainer *pButtonContainer, const char *pText, int Checked, const CUIRect *pRect, const unsigned Flags, const char *pImageName, int Corners, float Rounding, float FontFactor, ColorRGBA Color)
 {
 	CUIRect Text = *pRect;
+	CUIRect Background = *pRect;
+	if(g_Config.m_TcAnimations && g_Config.m_TcAnimStart && m_ShowStart && Client()->State() == IClient::STATE_OFFLINE)
+	{
+		const float Hover = Moded::Animate(pButtonContainer, 2, Ui()->HotItem() == pButtonContainer, 2800 / g_Config.m_TcAnimStartSpeed);
+		Background.VMargin(-4.0f * Hover, &Background);
+		Text.y -= Hover;
+	}
 
 	if(Checked)
 		Color = ColorRGBA(0.6f, 0.6f, 0.6f, 0.5f);
 	else // TClient, why was this not here? ig they never use "checked" anywhere important
 		Color.a *= Ui()->ButtonColorMul(pButtonContainer);
 
-	pRect->Draw(Color, Corners, Rounding);
+	Background.Draw(Color, Corners, Rounding);
 
 	if(pImageName)
 	{
@@ -218,6 +226,17 @@ int CMenus::DoButton_MenuTab(CButtonContainer *pButtonContainer, const char *pTe
 		}
 	}
 
+	if(g_Config.m_TcAnimations && g_Config.m_TcAnimSettings && !pAnimator)
+	{
+		const float Selected = Moded::Animate(pButtonContainer, 3, Checked != 0, g_Config.m_TcAnimSettingsMs);
+		if(Selected > 0.0f)
+		{
+			CUIRect Accent;
+			Rect.HSplitBottom(2, nullptr, &Accent);
+			Accent.VMargin((1.0f - Selected) * Rect.w * 0.5f, &Accent);
+			Accent.Draw(ColorRGBA(0.52f, 0.84f, 1, Selected * 0.85f), IGraphics::CORNER_ALL, 1);
+		}
+	}
 	if(pAnimator != nullptr)
 	{
 		if(pAnimator->m_RepositionLabel)
@@ -290,7 +309,19 @@ int CMenus::DoButton_CheckBox_Common(const void *pId, const char *pText, const c
 	Box.Draw(ColorRGBA(1, 1, 1, 0.25f * Ui()->ButtonColorMul(pId)), IGraphics::CORNER_ALL, 3.0f);
 
 	const bool Checkable = *pBoxText == 'X';
-	if(Checkable)
+	const bool Animate = g_Config.m_TcAnimations && g_Config.m_TcAnimSettings;
+	const bool Filled = g_Config.m_BcMenuUiStyle && g_Config.m_BcMenuUiNewCheckbox;
+	if((Checkable || !*pBoxText) && (Animate || Filled))
+	{
+		const float Fill = Animate ? Moded::Animate(pId, 0, Checkable, std::min(240, g_Config.m_TcAnimSettingsMs)) : (float)Checkable;
+		if(Fill > 0.001f)
+		{
+			CUIRect Inner;
+			Box.Margin((Box.h - std::max(0.0f, Box.h - 3.0f) * Fill) / 2, &Inner);
+			Inner.Draw(ColorRGBA(0.96f, 0.98f, 1, Fill * 0.85f), IGraphics::CORNER_ALL, std::min(2.0f, Inner.h / 2));
+		}
+	}
+	else if(Checkable)
 	{
 		TextRender()->SetRenderFlags(ETextRenderFlags::TEXT_RENDER_FLAG_ONLY_ADVANCE_WIDTH | ETextRenderFlags::TEXT_RENDER_FLAG_NO_X_BEARING | ETextRenderFlags::TEXT_RENDER_FLAG_NO_Y_BEARING | ETextRenderFlags::TEXT_RENDER_FLAG_NO_OVERSIZE | ETextRenderFlags::TEXT_RENDER_FLAG_NO_PIXEL_ALIGNMENT);
 		TextRender()->SetFontPreset(EFontPreset::ICON_FONT);
@@ -387,7 +418,7 @@ ColorHSLA CMenus::DoButton_ColorPicker(const CUIRect *pRect, unsigned int *pHsla
 	Outline.a *= Ui()->ButtonColorMul(pHslaColor);
 
 	CUIRect Rect;
-	pRect->Margin(3.0f, &Rect);
+	pRect->Margin(g_Config.m_BcMenuUiStyle && g_Config.m_BcMenuUiNewColorPicker ? 1.0f : 3.0f, &Rect);
 
 	pRect->Draw(Outline, IGraphics::CORNER_ALL, 4.0f);
 	Rect.Draw(color_cast<ColorRGBA>(HslaColor), IGraphics::CORNER_ALL, 4.0f);
@@ -801,6 +832,7 @@ void CMenus::OnInterfacesInit(CGameClient *pClient)
 	m_MenusIngameTouchControls.OnInterfacesInit(pClient);
 	m_MenusSettingsControls.OnInterfacesInit(pClient);
 	m_MenusStart.OnInterfacesInit(pClient);
+	m_ServerMapPreview.OnInterfacesInit(pClient);
 	m_CommunityIcons.OnInterfacesInit(pClient);
 }
 
@@ -964,6 +996,8 @@ bool CMenus::CanDisplayWarning() const
 
 void CMenus::Render()
 {
+	if(!g_Config.m_TcServerMapPreview || m_ShowStart || Client()->State() != IClient::STATE_OFFLINE || m_MenuPage < PAGE_INTERNET || m_MenuPage > PAGE_FAVORITE_COMMUNITY_5)
+		m_ServerMapPreview.Clear();
 	Ui()->MapScreen();
 	Ui()->SetMouseSlow(false);
 
@@ -1036,6 +1070,21 @@ void CMenus::Render()
 	if(Client()->State() != IClient::STATE_DEMOPLAYBACK || m_Popup != POPUP_NONE)
 	{
 		Screen.Margin(10.0f, &Screen);
+	}
+
+	if(g_Config.m_TcAnimations && (ClientState == IClient::STATE_OFFLINE || ClientState == IClient::STATE_ONLINE) && m_Popup == POPUP_NONE)
+	{
+		const bool Start = ClientState == IClient::STATE_OFFLINE && m_ShowStart;
+		const int Page = Start ? -1 : ClientState == IClient::STATE_ONLINE ? 1000 + m_GamePage : m_MenuPage;
+		static int s_Page = -2;
+		static int64_t s_Start = 0;
+		const bool FromStart = s_Page == -1 && !Start;
+		static bool s_FromStart = false;
+		if(s_Page != Page)
+			s_FromStart = FromStart;
+		const float Offset = Moded::Reveal(s_Page, Page, s_Start, g_Config.m_TcAnimSettingsMs);
+		if((g_Config.m_TcAnimStart && (Start || s_FromStart)) || (!Start && g_Config.m_TcAnimSettings))
+			Screen.y += 20.0f * Offset;
 	}
 
 	switch(ClientState)
@@ -2302,6 +2351,7 @@ void CMenus::SetActive(bool Active)
 
 void CMenus::OnShutdown()
 {
+	m_ServerMapPreview.Shutdown();
 	m_CommunityIcons.Shutdown();
 }
 

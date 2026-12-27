@@ -121,6 +121,8 @@ public:
 	char m_aName[64];
 	char m_aMap[MAX_MAP_LENGTH];
 	int m_MapCrc;
+	bool m_HasMapSha256 = false;
+	SHA256_DIGEST m_MapSha256{};
 	int m_MapSize;
 	char m_aVersion[32];
 	char m_aAddress[MAX_SERVER_ADDRESSES * NETADDR_MAXSTRSIZE];
