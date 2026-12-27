@@ -1192,6 +1192,7 @@ void CMenus::RenderSettingsTClientSettings(CUIRect MainView)
 		static CLineInput s_TranslateEndpoint(g_Config.m_TcTranslateEndpoint, sizeof(g_Config.m_TcTranslateEndpoint));
 		s_TranslateEndpoint.SetEmptyText("localhost:5000/translate");
 		Ui()->DoEditBox(&s_TranslateEndpoint, &EndpointBox, EditBoxFontSize);
+		GameClient()->m_Tooltips.DoToolTip(&s_TranslateEndpoint, &EndpointBox, "Адрес /translate. Для удалённого сервера используйте HTTPS. Текст сообщений отправляется этому сервису.", 270.0f);
 		Column.HSplitTop(MarginExtraSmall, nullptr, &Column);
 
 		CUIRect KeyBox;
@@ -1202,11 +1203,13 @@ void CMenus::RenderSettingsTClientSettings(CUIRect MainView)
 		s_TranslateKey.SetEmptyText(TCLocalize("Optional"));
 		s_TranslateKey.SetHidden(true);
 		Ui()->DoEditBox(&s_TranslateKey, &KeyBox, EditBoxFontSize);
+		GameClient()->m_Tooltips.DoToolTip(&s_TranslateKey, &KeyBox, "Ключ сервера LibreTranslate. Хранится в файле настроек. Не передавайте его посторонним.", 270.0f);
 		Column.HSplitTop(LineSize + MarginExtraSmall, &KeyBox, &Column);
 		KeyBox.VSplitMid(&Label, &KeyBox);
 		static CButtonContainer s_CheckKey;
 		if(DoButton_Menu(&s_CheckKey, "Проверить ключ", 0, &Label))
 			GameClient()->m_Translate.CheckKey();
+		GameClient()->m_Tooltips.DoToolTip(&s_CheckKey, &Label, "Пробный перевод Hello с английского на испанский без кэша. Открытый сервер может принять любой ключ. После 429 клиент повторит запрос до трёх раз.", 270.0f);
 		Ui()->DoLabel(&KeyBox, GameClient()->m_Translate.CheckStatus(), FontSize, TEXTALIGN_ML);
 	}
 	Column.HSplitTop(MarginExtraSmall, nullptr, &Column);

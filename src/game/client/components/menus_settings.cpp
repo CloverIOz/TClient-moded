@@ -14,6 +14,7 @@
 #include <engine/shared/config.h>
 
 #include <game/client/components/menu_background.h>
+#include <game/client/components/tooltips.h>
 #include <game/client/gameclient.h>
 #include <game/client/moded.h>
 #include <game/client/ui.h>
@@ -225,6 +226,7 @@ void CMenus::RenderSettings(CUIRect MainView)
 			MainView.HSplitTop(20.0f, &Button, &MainView);
 			if(DoButton_CheckBox(&g_Config.m_TcSessionChat, "История чата за сессию (4096 сообщений)", g_Config.m_TcSessionChat, &Button))
 				g_Config.m_TcSessionChat ^= 1;
+			GameClient()->m_Tooltips.DoToolTip(&g_Config.m_TcSessionChat, &Button, "Откройте чат и крутите колесо вверх. При отключении останутся последние 64 сообщения. История очищается при новом подключении.", 270.0f);
 		}
 		else if(g_Config.m_UiSettingsPage == SETTINGS_MODED_VISUAL)
 		{
@@ -234,15 +236,18 @@ void CMenus::RenderSettings(CUIRect MainView)
 			MainView.HSplitTop(20.0f, &Button, &MainView);
 			if(DoButton_CheckBox(&g_Config.m_TcReverseLook, "Разворот взгляда на 180°", g_Config.m_TcReverseLook, &Button))
 				g_Config.m_TcReverseLook ^= 1;
+			GameClient()->m_Tooltips.DoToolTip(&g_Config.m_TcReverseLook, &Button, "Глаза смотрят назад. Для других игроков при стрельбе и хуке виден реальный прицел. SpinCrosshair имеет приоритет в сети.", 270.0f);
 			MainView.HSplitTop(5.0f, nullptr, &MainView);
 			MainView.HSplitTop(20.0f, &Button, &MainView);
 			if(DoButton_CheckBox(&g_Config.m_TcSpinCrosshair, "SpinCrosshair", g_Config.m_TcSpinCrosshair, &Button))
 				g_Config.m_TcSpinCrosshair ^= 1;
+			GameClient()->m_Tooltips.DoToolTip(&g_Config.m_TcSpinCrosshair, &Button, "Показывает вращение другим игрокам. Для непрерывного вращения нужен совместимый сервер.", 270.0f);
 
 			MainView.HSplitTop(5.0f, nullptr, &MainView);
 			MainView.HSplitTop(20.0f, &Button, &MainView);
 			Button.w = std::min(Button.w, 440.0f);
 			Ui()->DoScrollbarOption(&g_Config.m_TcSpinCrosshairSpeed, &g_Config.m_TcSpinCrosshairSpeed, &Button, "Скорость", 10, 600, &CUi::ms_LinearScrollbarScale, 0, " об/мин");
+			GameClient()->m_Tooltips.DoToolTip(&g_Config.m_TcSpinCrosshairSpeed, &Button, "Скорость вращения прицела в оборотах в минуту.", 230.0f);
 
 			MainView.HSplitTop(8.0f, nullptr, &MainView);
 			MainView.HSplitTop(18.0f, &Button, &MainView);
@@ -267,11 +272,13 @@ void CMenus::RenderSettings(CUIRect MainView)
 				g_Config.m_TcAnonymousSkin ^= 1;
 				m_NeedSendinfo = true;
 			}
+			GameClient()->m_Tooltips.DoToolTip(&g_Config.m_TcAnonymousSkin, &Button, "Случайный ванильный скин при подключении. Меняет только внешность основного игрока, не скрывает имя.", 270.0f);
 			static bool s_ShowSkins = false;
 			static CButtonContainer s_Gear;
 			TextRender()->SetFontPreset(EFontPreset::ICON_FONT);
 			if(DoButton_Menu(&s_Gear, FontIcon::GEAR, s_ShowSkins, &Gear))
 				s_ShowSkins = !s_ShowSkins;
+			GameClient()->m_Tooltips.DoToolTip(&s_Gear, &Gear, "Открыть или закрыть список разрешённых скинов.", 240.0f);
 			TextRender()->SetFontPreset(EFontPreset::DEFAULT_FONT);
 			if(s_ShowSkins)
 			{
@@ -298,6 +305,7 @@ void CMenus::RenderSettings(CUIRect MainView)
 					RenderTools()->RenderTee(CAnimState::GetIdle(), &Info, EMOTE_NORMAL, vec2(1, 0), Preview.Center() + Offset, 1.0f);
 					Ui()->DoLabel(&Name, pName, 13.0f, TEXTALIGN_ML);
 					const int Bit = 1 << i;
+					GameClient()->m_Tooltips.DoToolTip(&s_aSkinIds[i], &Check, "Отметьте скины для случайного выбора. Оставьте хотя бы один.", 225.0f);
 					if(DoButton_CheckBox(&s_aSkinIds[i], "", (g_Config.m_TcAnonymousMask & Bit) != 0, &Check) && g_Config.m_TcAnonymousMask != Bit)
 					{
 						g_Config.m_TcAnonymousMask ^= Bit;

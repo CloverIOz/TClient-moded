@@ -1753,6 +1753,7 @@ void CChat::OnRender()
 	const int64_t AnimationStart = g_Config.m_TcAnimations && g_Config.m_TcAnimChatMessage ?
 		Now - time_freq() * g_Config.m_TcAnimChatMessageMs / 1000 : Now;
 	CLine *pClickedLine = nullptr;
+	const char *pGlobeHint = nullptr;
 	float Slide = 0.0f;
 	const bool Globes = IsActive() && !GameClient()->m_GameConsole.IsActive() && !GameClient()->m_Menus.IsActive();
 	for(int i = m_HistoryOffset; i < m_LineCount; i++)
@@ -1819,7 +1820,11 @@ void CChat::OnRender()
 			const float Column = IsScoreBoardOpen ? std::max(85.0f, FontSize() * 85.0f / 6.0f) : g_Config.m_ClChatWidth;
 			const CUIRect Globe = {std::min(Width - Size - 2.0f, x + Column + 2.0f), RenderY, Size, Size};
 			const bool Shown = Line.m_pTranslateResponse && Line.m_pTranslateResponse->m_Shown && !Line.m_pTranslateResponse->m_Error;
-			RenderGlobe(Globe, Shown, !m_Panel.m_Open && Globe.Inside(m_Panel.m_Pos));
+			const bool Hovered = !m_Panel.m_Open && Globe.Inside(m_Panel.m_Pos);
+			RenderGlobe(Globe, Shown, Hovered);
+			if(Hovered && g_Config.m_TcModedTips)
+				pGlobeHint = Line.m_pTranslateResponse && Line.m_pTranslateResponse->m_Pending ? "Отменить перевод" :
+					Shown ? "Скрыть перевод" : "Показать перевод сообщения";
 			if(!m_Panel.m_Open && m_Panel.m_Click && Globe.Inside(*m_Panel.m_Click))
 			{
 				pClickedLine = &Line;
@@ -1843,6 +1848,13 @@ void CChat::OnRender()
 	}
 	if(IsActive())
 		RenderTranslatePanel(Width, InputY);
+	if(pGlobeHint)
+	{
+		const float W = TextRender()->TextWidth(6.0f, pGlobeHint) + 9.0f;
+		const CUIRect Tip = {std::min(Width - W, m_Panel.m_Pos.x + 8.0f), std::max(0.0f, m_Panel.m_Pos.y - 12.0f), W, 11.0f};
+		Tip.Draw(ColorRGBA(0, 0, 0, 0.85f), IGraphics::CORNER_ALL, 2.0f);
+		Ui()->DoLabel(&Tip, pGlobeHint, 6.0f, TEXTALIGN_MC);
+	}
 }
 
 void CChat::EnsureCoherentFontSize() const
