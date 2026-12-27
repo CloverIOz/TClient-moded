@@ -70,6 +70,7 @@ class CTranslate : public CComponent
 		CChat::CLine *m_pLine = nullptr;
 		std::shared_ptr<CTranslateResponse> m_pTranslateResponse = nullptr;
 		// For outgoing translations (translating our own message before sending it)
+		std::string m_CacheKey;
 		bool m_IsOutgoing = false;
 		std::vector<std::string> m_vParts;
 		size_t m_NextPart = 0;
@@ -81,6 +82,11 @@ class CTranslate : public CComponent
 		char m_aOutgoingOriginalText[MAX_CHAT_LENGTH] = "";
 	};
 	std::vector<CTranslateJob> m_vJobs;
+	std::vector<std::pair<std::string, CTranslateResponse>> m_vCache;
+	std::string m_CacheCredential;
+	std::unique_ptr<ITranslateBackend> m_pProbe;
+	CTranslateResponse m_Probe;
+	std::string CacheKey(const char *pText, const char *pSource, const char *pTarget);
 
 	static void ConTranslate(IConsole::IResult *pResult, void *pUserData);
 	static void ConTranslateId(IConsole::IResult *pResult, void *pUserData);
@@ -88,6 +94,8 @@ class CTranslate : public CComponent
 public:
 	int Sizeof() const override { return sizeof(*this); }
 
+	void CheckKey();
+	const char *CheckStatus() const { return m_Probe.m_Text; }
 	void OnConsoleInit() override;
 	void OnRender() override;
 	void OnStateChange(int NewState, int OldState) override;

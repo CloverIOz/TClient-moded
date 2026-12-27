@@ -1200,7 +1200,14 @@ void CMenus::RenderSettingsTClientSettings(CUIRect MainView)
 		Ui()->DoLabel(&Label, TCLocalize("LibreTranslate API key:"), FontSize, TEXTALIGN_ML);
 		static CLineInput s_TranslateKey(g_Config.m_TcTranslateKey, sizeof(g_Config.m_TcTranslateKey));
 		s_TranslateKey.SetEmptyText(TCLocalize("Optional"));
+		s_TranslateKey.SetHidden(true);
 		Ui()->DoEditBox(&s_TranslateKey, &KeyBox, EditBoxFontSize);
+		Column.HSplitTop(LineSize + MarginExtraSmall, &KeyBox, &Column);
+		KeyBox.VSplitMid(&Label, &KeyBox);
+		static CButtonContainer s_CheckKey;
+		if(DoButton_Menu(&s_CheckKey, "Проверить ключ", 0, &Label))
+			GameClient()->m_Translate.CheckKey();
+		Ui()->DoLabel(&KeyBox, GameClient()->m_Translate.CheckStatus(), FontSize, TEXTALIGN_ML);
 	}
 	Column.HSplitTop(MarginExtraSmall, nullptr, &Column);
 	s_SectionBoxes.back().h = Column.y - s_SectionBoxes.back().y;

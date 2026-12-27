@@ -1,3 +1,4 @@
+#include <base/time.h>
 #include "translate.h"
 
 #include <base/dbg.h>
@@ -53,6 +54,8 @@ protected:
 	std::string m_Source, m_Target;
 	std::vector<std::string> m_vInput;
 	size_t m_Current = 0;
+	int m_Retries = 0;
+	int64_t m_RetryAt = 0;
 	std::string m_Output;
 	std::shared_ptr<IHttpRequest> m_pHttpRequest;
 	virtual bool ParseResponse(CTranslateResponse &Out) = 0;
@@ -78,6 +81,12 @@ protected:
 public:
 	std::optional<bool> Update(CTranslateResponse &Out) override
 	{
+		if(!m_pHttpRequest)
+		{
+			if(time_get() >= m_RetryAt)
+				StartRequest();
+			return std::nullopt;
+		}
 		const EHttpState State = m_pHttpRequest->State();
 		if(State == EHttpState::RUNNING || State == EHttpState::QUEUED)
 			return std::nullopt;
@@ -95,6 +104,12 @@ public:
 			Input.resize(Cut);
 			m_vInput.insert(m_vInput.begin() + m_Current + 1, std::move(Rest));
 			StartRequest();
+			return std::nullopt;
+		}
+		if(Status == 429 && m_Retries < 3)
+		{
+			m_RetryAt = time_get() + time_freq() * (1 << m_Retries++);
+			m_pHttpRequest.reset();
 			return std::nullopt;
 		}
 		if(Status != 200)
@@ -226,7 +241,6 @@ public:
 		m_Endpoint(g_Config.m_TcTranslateEndpoint[0] ? g_Config.m_TcTranslateEndpoint : "http://localhost:5000/translate"),
 		m_Key(g_Config.m_TcTranslateKey)
 	{
-		StartRequest();
 	}
 
 private:
@@ -321,7 +335,6 @@ public:
 	CTranslateBackendGoogle(IHttp &Http, const char *pText, const char *pSource, const char *pTargetLang, const char *pName) :
 		ITranslateBackendHttp(Http, pText, pSource, pTargetLang, pName)
 	{
-		StartRequest();
 	}
 
 private:
@@ -732,6 +745,7 @@ void CTranslate::Translate(CChat::CLine &Line, bool ShowProgress)
 	Job.m_Manual = ShowProgress;
 	str_copy(Job.m_aTarget, g_Config.m_TcTranslateTarget);
 
+	Job.m_CacheKey = CacheKey(Line.m_aText, g_Config.m_TcTranslateSource, Job.m_aTarget);
 	Job.m_pBackend = CreateTranslateBackend(*Http(), Job.m_pLine->m_aText, g_Config.m_TcTranslateSource, g_Config.m_TcTranslateTarget);
 	if(!Job.m_pBackend)
 	{
@@ -760,6 +774,7 @@ void CTranslate::OnStateChange(int NewState, int OldState)
 {
 	// Never send a pending translation to a different server.
 	m_vJobs.clear();
+	m_vCache.clear();
 }
 
 // Limit conversational substitutions to whole words in outgoing chat.
@@ -833,8 +848,58 @@ static std::string ChatStyle(const char *pText, const char *pLang, bool Casual, 
 	return Result;
 }
 
+std::string CTranslate::CacheKey(const char *pText, const char *pSource, const char *pTarget)
+{
+	if(m_CacheCredential != g_Config.m_TcTranslateKey)
+	{
+		m_vCache.clear();
+		for(auto &Job : m_vJobs)
+			Job.m_CacheKey.clear();
+		m_CacheCredential = g_Config.m_TcTranslateKey;
+	}
+	return std::string(g_Config.m_TcTranslateBackend) + '\0' + g_Config.m_TcTranslateEndpoint + '\0' + pSource + '\0' + pTarget + '\0' + pText;
+}
+
+void CTranslate::CheckKey()
+{
+	if(m_pProbe)
+		return;
+	m_Probe = {};
+	str_copy(m_Probe.m_Text, "Проверка…");
+	m_pProbe = std::make_unique<CTranslateBackendLibretranslate>(*Http(), "Hello", "en", "es", "LibreTranslate");
+}
+
 void CTranslate::OnRender()
 {
+	if(m_pProbe)
+	{
+		if(auto Result = m_pProbe->Update(m_Probe))
+		{
+			if(*Result)
+				str_copy(m_Probe.m_Text, "Запрос принят");
+			m_pProbe.reset();
+		}
+	}
+	bool Busy = false;
+	auto Advance = [&](CTranslateJob &Job) -> std::optional<bool> {
+		if(Busy)
+			return std::nullopt;
+		for(const auto &Entry : m_vCache)
+			if(Entry.first == Job.m_CacheKey)
+			{
+				*Job.m_pTranslateResponse = Entry.second;
+				return true;
+			}
+		auto Result = Job.m_pBackend->Update(*Job.m_pTranslateResponse);
+		Busy = !Result.has_value();
+		if(Result.value_or(false) && !Job.m_CacheKey.empty())
+		{
+			if(m_vCache.size() >= 128)
+				m_vCache.erase(m_vCache.begin());
+			m_vCache.emplace_back(Job.m_CacheKey, *Job.m_pTranslateResponse);
+		}
+		return Result;
+	};
 	if(m_vJobs.empty())
 		return;
 	bool WaitingForOutgoing = false;
@@ -846,7 +911,7 @@ void CTranslate::OnRender()
 			auto &Chat = GameClient()->m_Chat;
 			if(Job.m_vParts.empty())
 			{
-				const auto Done = Job.m_pBackend->Update(*Job.m_pTranslateResponse);
+				const auto Done = Advance(Job);
 				if(!Done.has_value())
 				{
 					WaitingForOutgoing = true;
@@ -892,7 +957,7 @@ void CTranslate::OnRender()
 		}
 		if(Job.m_pLine->m_pTranslateResponse != Job.m_pTranslateResponse)
 			return true; // Not the same line anymore
-		const std::optional<bool> Done = Job.m_pBackend->Update(*Job.m_pTranslateResponse);
+		const std::optional<bool> Done = Advance(Job);
 		if(!Done.has_value())
 			return false; // Keep ongoing tasks
 		Job.m_pTranslateResponse->m_Pending = false;
@@ -953,6 +1018,7 @@ bool CTranslate::ChatDoTranslateOutgoing(int Team, const char *pText)
 	str_copy(Job.m_aOutgoingOriginalText, pText);
 	Job.m_pTranslateResponse = std::make_shared<CTranslateResponse>();
 
+	Job.m_CacheKey = CacheKey(pText, g_Config.m_TcTranslateOutgoingSource, Job.m_aTarget);
 	Job.m_pBackend = CreateTranslateBackend(*Http(), pText, g_Config.m_TcTranslateOutgoingSource, g_Config.m_TcTranslateOutgoingTarget);
 	if(!Job.m_pBackend)
 	{
