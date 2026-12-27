@@ -664,41 +664,24 @@ void CMenus::RenderServerbrowserStatusBox(CUIRect StatusBox, bool WasListboxItem
 		CUIRect ButtonRefresh, ButtonConnect;
 		ConnectButtons.VSplitMid(&ButtonRefresh, &ButtonConnect, 5.0f);
 
-		// refresh button
+		static CButtonContainer s_RefreshButton, s_ConnectButton;
+		char aRefresh[32];
+		const bool Refreshing = ServerBrowser()->IsRefreshing() || ServerBrowser()->IsGettingServerlist();
+		str_format(aRefresh, sizeof(aRefresh), "%s%s", FontIcon::ARROW_ROTATE_RIGHT, Refreshing ? FontIcon::ELLIPSIS : "");
+		TextRender()->SetFontPreset(EFontPreset::ICON_FONT);
+		const bool Refresh = DoButton_Menu(&s_RefreshButton, aRefresh, 0, &ButtonRefresh);
+		const bool Join = DoButton_Menu(&s_ConnectButton, FontIcon::RIGHT_TO_BRACKET, 0, &ButtonConnect,
+			BUTTONFLAG_LEFT, nullptr, IGraphics::CORNER_ALL, 5.0f, 0.0f, ColorRGBA(0.5f, 1.0f, 0.5f, 0.5f));
+		TextRender()->SetFontPreset(EFontPreset::DEFAULT_FONT);
+		GameClient()->m_Tooltips.DoToolTip(&s_RefreshButton, &ButtonRefresh, "Обновить список серверов (F5 или Ctrl+R)");
+		GameClient()->m_Tooltips.DoToolTip(&s_ConnectButton, &ButtonConnect, "Войти на выбранный сервер (Enter)");
+
+		if(!Ui()->IsPopupOpen())
 		{
-			char aLabelBuf[32] = {0};
-			const auto &&RefreshLabelFunc = [this, aLabelBuf]() mutable {
-				if(ServerBrowser()->IsRefreshing() || ServerBrowser()->IsGettingServerlist())
-					str_format(aLabelBuf, sizeof(aLabelBuf), "%s%s", FontIcon::ARROW_ROTATE_RIGHT, FontIcon::ELLIPSIS);
-				else
-					str_copy(aLabelBuf, FontIcon::ARROW_ROTATE_RIGHT);
-				return aLabelBuf;
-			};
-
-			SMenuButtonProperties Props;
-			Props.m_HintRequiresStringCheck = true;
-			Props.m_UseIconFont = true;
-
-			static CButtonContainer s_RefreshButton;
-			if(Ui()->DoButton_Menu(m_RefreshButton, &s_RefreshButton, RefreshLabelFunc, &ButtonRefresh, Props) || (!Ui()->IsPopupOpen() && (Input()->KeyPress(KEY_F5) || (Input()->KeyPress(KEY_R) && Input()->ModifierIsPressed()))))
-			{
+			if(Refresh || Input()->KeyPress(KEY_F5) || (Input()->KeyPress(KEY_R) && Input()->ModifierIsPressed()))
 				RefreshBrowserTab(true);
-			}
-		}
-
-		// connect button
-		{
-			const auto &&ConnectLabelFunc = []() { return FontIcon::RIGHT_TO_BRACKET; };
-
-			SMenuButtonProperties Props;
-			Props.m_UseIconFont = true;
-			Props.m_Color = ColorRGBA(0.5f, 1.0f, 0.5f, 0.5f);
-
-			static CButtonContainer s_ConnectButton;
-			if(Ui()->DoButton_Menu(m_ConnectButton, &s_ConnectButton, ConnectLabelFunc, &ButtonConnect, Props) || WasListboxItemActivated || (!Ui()->IsPopupOpen() && Ui()->ConsumeHotkey(CUi::HOTKEY_ENTER)))
-			{
+			if(Join || WasListboxItemActivated || Ui()->ConsumeHotkey(CUi::HOTKEY_ENTER))
 				Connect(g_Config.m_UiServerAddress);
-			}
 		}
 	}
 }
