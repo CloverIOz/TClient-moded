@@ -766,6 +766,9 @@ public:
 	// actions
 	// TODO: move these
 	void SendSwitchTeam(int Team) const;
+	int m_AnonymousIndex = -1;
+	const char *PlayerSkin();
+	const CSkins7::CSkin *AnonymousSkin7(bool Dummy);
 	void SendStartInfo7(bool Dummy);
 	void SendSkinChange7(bool Dummy);
 	// Returns true if the requested skin change got applied by the server

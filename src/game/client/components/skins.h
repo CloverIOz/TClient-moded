@@ -251,6 +251,9 @@ public:
 
 	const char *SkinPrefix() const;
 
+	// The final two entries are reserved for ninja and spectators.
+	static constexpr int NUM_PLAYER_SKINS = 16;
+	static const char *VanillaPlayerSkin(int Index) { return VANILLA_SKINS[Index]; }
 	static bool IsSpecialSkin(const char *pName);
 
 private:

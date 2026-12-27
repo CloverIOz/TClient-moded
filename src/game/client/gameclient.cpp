@@ -899,10 +899,10 @@ void CGameClient::OnRender()
 					str_comp(m_aClients[m_aLocalIds[0]].m_aName, Client()->PlayerName()) ||
 					str_comp(m_aClients[m_aLocalIds[0]].m_aClan, g_Config.m_PlayerClan) ||
 					m_aClients[m_aLocalIds[0]].m_Country != g_Config.m_PlayerCountry ||
-					str_comp(m_aClients[m_aLocalIds[0]].m_aSkinName, g_Config.m_ClPlayerSkin) ||
-					m_aClients[m_aLocalIds[0]].m_UseCustomColor != g_Config.m_ClPlayerUseCustomColor ||
-					m_aClients[m_aLocalIds[0]].m_ColorBody != (int)g_Config.m_ClPlayerColorBody ||
-					m_aClients[m_aLocalIds[0]].m_ColorFeet != (int)g_Config.m_ClPlayerColorFeet)
+					str_comp(m_aClients[m_aLocalIds[0]].m_aSkinName, PlayerSkin()) ||
+					m_aClients[m_aLocalIds[0]].m_UseCustomColor != (g_Config.m_TcAnonymousSkin ? 0 : g_Config.m_ClPlayerUseCustomColor) ||
+					m_aClients[m_aLocalIds[0]].m_ColorBody != (int)(g_Config.m_TcAnonymousSkin ? 0 : g_Config.m_ClPlayerColorBody) ||
+					m_aClients[m_aLocalIds[0]].m_ColorFeet != (int)(g_Config.m_TcAnonymousSkin ? 0 : g_Config.m_ClPlayerColorFeet))
 					SendInfo(false);
 				else
 					m_aCheckInfo[0] = -1;
@@ -3695,17 +3695,54 @@ void CGameClient::SendSwitchTeam(int Team) const
 	Client()->SendPackMsgActive(&Msg, MSGFLAG_VITAL);
 }
 
+const char *CGameClient::PlayerSkin()
+{
+	if(!g_Config.m_TcAnonymousSkin)
+		return g_Config.m_ClPlayerSkin;
+	if(m_AnonymousIndex < 0 || !(g_Config.m_TcAnonymousMask & (1 << m_AnonymousIndex)))
+	{
+		int aAllowed[CSkins::NUM_PLAYER_SKINS];
+		int Count = 0;
+		for(int i = 0; i < CSkins::NUM_PLAYER_SKINS; ++i)
+			if(g_Config.m_TcAnonymousMask & (1 << i))
+				aAllowed[Count++] = i;
+		if(!Count)
+			return "default";
+		m_AnonymousIndex = aAllowed[rand() % Count];
+	}
+	return CSkins::VanillaPlayerSkin(m_AnonymousIndex);
+}
+
+const CSkins7::CSkin *CGameClient::AnonymousSkin7(bool Dummy)
+{
+	if(Dummy || !g_Config.m_TcAnonymousSkin)
+		return nullptr;
+	const char *pName = PlayerSkin();
+	if(str_comp(pName, "coala") == 0)
+		pName = "koala";
+	const CSkins7::CSkin *pDefault = nullptr;
+	for(const auto &Skin : m_Skins7.GetSkins())
+	{
+		if(str_comp(Skin.m_aName, pName) == 0)
+			return &Skin;
+		if(str_comp(Skin.m_aName, "default") == 0)
+			pDefault = &Skin;
+	}
+	return pDefault;
+}
+
 void CGameClient::SendStartInfo7(bool Dummy)
 {
+	const auto *pAnonymous = AnonymousSkin7(Dummy);
 	protocol7::CNetMsg_Cl_StartInfo Msg;
 	Msg.m_pName = Dummy ? Client()->DummyName() : Client()->PlayerName();
 	Msg.m_pClan = Dummy ? Config()->m_ClDummyClan : Config()->m_PlayerClan;
 	Msg.m_Country = Dummy ? Config()->m_ClDummyCountry : Config()->m_PlayerCountry;
 	for(int p = 0; p < protocol7::NUM_SKINPARTS; p++)
 	{
-		Msg.m_apSkinPartNames[p] = CSkins7::ms_apSkinVariables[(int)Dummy][p];
-		Msg.m_aUseCustomColors[p] = *CSkins7::ms_apUCCVariables[(int)Dummy][p];
-		Msg.m_aSkinPartColors[p] = *CSkins7::ms_apColorVariables[(int)Dummy][p];
+		Msg.m_apSkinPartNames[p] = pAnonymous ? pAnonymous->m_apParts[p]->m_aName : CSkins7::ms_apSkinVariables[(int)Dummy][p];
+		Msg.m_aUseCustomColors[p] = pAnonymous ? pAnonymous->m_aUseCustomColors[p] : *CSkins7::ms_apUCCVariables[(int)Dummy][p];
+		Msg.m_aSkinPartColors[p] = pAnonymous ? pAnonymous->m_aPartColors[p] : *CSkins7::ms_apColorVariables[(int)Dummy][p];
 	}
 	CMsgPacker Packer(&Msg, false, true);
 	if(Msg.Pack(&Packer))
@@ -3716,12 +3753,13 @@ void CGameClient::SendStartInfo7(bool Dummy)
 
 void CGameClient::SendSkinChange7(bool Dummy)
 {
+	const auto *pAnonymous = AnonymousSkin7(Dummy);
 	protocol7::CNetMsg_Cl_SkinChange Msg;
 	for(int p = 0; p < protocol7::NUM_SKINPARTS; p++)
 	{
-		Msg.m_apSkinPartNames[p] = CSkins7::ms_apSkinVariables[(int)Dummy][p];
-		Msg.m_aUseCustomColors[p] = *CSkins7::ms_apUCCVariables[(int)Dummy][p];
-		Msg.m_aSkinPartColors[p] = *CSkins7::ms_apColorVariables[(int)Dummy][p];
+		Msg.m_apSkinPartNames[p] = pAnonymous ? pAnonymous->m_apParts[p]->m_aName : CSkins7::ms_apSkinVariables[(int)Dummy][p];
+		Msg.m_aUseCustomColors[p] = pAnonymous ? pAnonymous->m_aUseCustomColors[p] : *CSkins7::ms_apUCCVariables[(int)Dummy][p];
+		Msg.m_aSkinPartColors[p] = pAnonymous ? pAnonymous->m_aPartColors[p] : *CSkins7::ms_apColorVariables[(int)Dummy][p];
 	}
 	CMsgPacker Packer(&Msg, false, true);
 	if(Msg.Pack(&Packer))
@@ -3732,6 +3770,7 @@ void CGameClient::SendSkinChange7(bool Dummy)
 
 bool CGameClient::GotWantedSkin7(bool Dummy)
 {
+	const auto *pAnonymous = AnonymousSkin7(Dummy);
 	// validate the wanted skinparts before comparison
 	// because the skin parts we compare against are also validated
 	// otherwise it tries to resend the skin info when the eyes are set to "negative"
@@ -3742,10 +3781,10 @@ bool CGameClient::GotWantedSkin7(bool Dummy)
 	int aColorVars[protocol7::NUM_SKINPARTS];
 	for(int SkinPart = 0; SkinPart < protocol7::NUM_SKINPARTS; SkinPart++)
 	{
-		str_copy(aSkinParts[SkinPart], CSkins7::ms_apSkinVariables[(int)Dummy][SkinPart], protocol7::MAX_SKIN_ARRAY_SIZE);
+		str_copy(aSkinParts[SkinPart], pAnonymous ? pAnonymous->m_apParts[SkinPart]->m_aName : CSkins7::ms_apSkinVariables[(int)Dummy][SkinPart], protocol7::MAX_SKIN_ARRAY_SIZE);
 		apSkinPartsPtr[SkinPart] = aSkinParts[SkinPart];
-		aUCCVars[SkinPart] = *CSkins7::ms_apUCCVariables[(int)Dummy][SkinPart];
-		aColorVars[SkinPart] = *CSkins7::ms_apColorVariables[(int)Dummy][SkinPart];
+		aUCCVars[SkinPart] = pAnonymous ? pAnonymous->m_aUseCustomColors[SkinPart] : *CSkins7::ms_apUCCVariables[(int)Dummy][SkinPart];
+		aColorVars[SkinPart] = pAnonymous ? pAnonymous->m_aPartColors[SkinPart] : *CSkins7::ms_apColorVariables[(int)Dummy][SkinPart];
 	}
 	m_Skins7.ValidateSkinParts(apSkinPartsPtr, aUCCVars, aColorVars, m_pClient->m_TranslationContext.m_GameFlags);
 
@@ -3772,6 +3811,8 @@ bool CGameClient::GotWantedSkin7(bool Dummy)
 
 void CGameClient::SendInfo(bool Start)
 {
+	if(Start)
+		m_AnonymousIndex = -1;
 	if(m_pClient->IsSixup())
 	{
 		if(Start)
@@ -3786,10 +3827,10 @@ void CGameClient::SendInfo(bool Start)
 		Msg.m_pName = Client()->PlayerName();
 		Msg.m_pClan = g_Config.m_PlayerClan;
 		Msg.m_Country = g_Config.m_PlayerCountry;
-		Msg.m_pSkin = g_Config.m_ClPlayerSkin;
-		Msg.m_UseCustomColor = g_Config.m_ClPlayerUseCustomColor;
-		Msg.m_ColorBody = g_Config.m_ClPlayerColorBody;
-		Msg.m_ColorFeet = g_Config.m_ClPlayerColorFeet;
+		Msg.m_pSkin = PlayerSkin();
+		Msg.m_UseCustomColor = (g_Config.m_TcAnonymousSkin ? 0 : g_Config.m_ClPlayerUseCustomColor);
+		Msg.m_ColorBody = (g_Config.m_TcAnonymousSkin ? 0 : g_Config.m_ClPlayerColorBody);
+		Msg.m_ColorFeet = (g_Config.m_TcAnonymousSkin ? 0 : g_Config.m_ClPlayerColorFeet);
 		CMsgPacker Packer(&Msg);
 		Msg.Pack(&Packer);
 		Client()->SendMsg(IClient::CONN_MAIN, &Packer, MSGFLAG_VITAL | MSGFLAG_FLUSH);
@@ -3801,10 +3842,10 @@ void CGameClient::SendInfo(bool Start)
 		Msg.m_pName = Client()->PlayerName();
 		Msg.m_pClan = g_Config.m_PlayerClan;
 		Msg.m_Country = g_Config.m_PlayerCountry;
-		Msg.m_pSkin = g_Config.m_ClPlayerSkin;
-		Msg.m_UseCustomColor = g_Config.m_ClPlayerUseCustomColor;
-		Msg.m_ColorBody = g_Config.m_ClPlayerColorBody;
-		Msg.m_ColorFeet = g_Config.m_ClPlayerColorFeet;
+		Msg.m_pSkin = PlayerSkin();
+		Msg.m_UseCustomColor = (g_Config.m_TcAnonymousSkin ? 0 : g_Config.m_ClPlayerUseCustomColor);
+		Msg.m_ColorBody = (g_Config.m_TcAnonymousSkin ? 0 : g_Config.m_ClPlayerColorBody);
+		Msg.m_ColorFeet = (g_Config.m_TcAnonymousSkin ? 0 : g_Config.m_ClPlayerColorFeet);
 		CMsgPacker Packer(&Msg);
 		Msg.Pack(&Packer);
 		Client()->SendMsg(IClient::CONN_MAIN, &Packer, MSGFLAG_VITAL);

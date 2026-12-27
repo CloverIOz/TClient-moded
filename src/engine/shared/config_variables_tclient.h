@@ -276,6 +276,8 @@ MACRO_CONFIG_INT(TcDiscordRPC, tc_discord_rpc, 1, 0, 1, CFGFLAG_CLIENT | CFGFLAG
 MACRO_CONFIG_INT(TcShowLocalTimeSeconds, tc_show_local_time_seconds, 1, 0, 1, CFGFLAG_CLIENT | CFGFLAG_SAVE, "Show local time in seconds")
 
 // TClientModed
+MACRO_CONFIG_INT(TcAnonymousSkin, tc_anonymous_skin, 0, 0, 1, CFGFLAG_CLIENT | CFGFLAG_SAVE, "Choose a vanilla skin for the main player on connection")
+MACRO_CONFIG_INT(TcAnonymousMask, tc_anonymous_mask, 65535, 1, 65535, CFGFLAG_CLIENT | CFGFLAG_SAVE, "Allowed vanilla skins for Anonymous skin")
 MACRO_CONFIG_INT(TcReverseLook, tc_reverse_look, 0, 0, 1, CFGFLAG_CLIENT | CFGFLAG_SAVE, "Reverse the tee gaze while preserving weapon and hook aim")
 MACRO_CONFIG_INT(TcSpinCrosshair, tc_spin_crosshair, 0, 0, 1, CFGFLAG_CLIENT | CFGFLAG_SAVE, "Rotate the aim shown to other players")
 MACRO_CONFIG_INT(TcSpinCrosshairSpeed, tc_spin_crosshair_speed, 60, 10, 600, CFGFLAG_CLIENT | CFGFLAG_SAVE, "SpinCrosshair speed in revolutions per minute")

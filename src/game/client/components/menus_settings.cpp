@@ -7,6 +7,10 @@
 #include <base/str.h>
 
 #include <engine/graphics.h>
+#include <engine/font_icons.h>
+#include <engine/textrender.h>
+#include <game/client/animstate.h>
+#include <game/client/skin.h>
 #include <engine/shared/config.h>
 
 #include <game/client/components/menu_background.h>
@@ -241,7 +245,7 @@ void CMenus::RenderSettings(CUIRect MainView)
 			Ui()->DoScrollbarOption(&g_Config.m_TcSpinCrosshairSpeed, &g_Config.m_TcSpinCrosshairSpeed, &Button, "Скорость", 10, 600, &CUi::ms_LinearScrollbarScale, 0, " об/мин");
 
 			MainView.HSplitTop(8.0f, nullptr, &MainView);
-			MainView.HSplitTop(18.0f, &Button, nullptr);
+			MainView.HSplitTop(18.0f, &Button, &MainView);
 			SLabelProperties Hint;
 			Hint.SetColor(ColorRGBA(1.0f, 1.0f, 1.0f, 0.75f));
 			const auto &Snap = GameClient()->m_Snap;
@@ -253,6 +257,55 @@ void CMenus::RenderSettings(CUIRect MainView)
 					"Обычный сервер. При стрельбе и хуке передаётся реальное направление.";
 			}
 			Ui()->DoLabel(&Button, pHint, 13.0f, TEXTALIGN_ML, Hint);
+
+			MainView.HSplitTop(8.0f, nullptr, &MainView);
+			MainView.HSplitTop(22.0f, &Button, &MainView);
+			CUIRect Gear;
+			Button.VSplitRight(26.0f, &Button, &Gear);
+			if(DoButton_CheckBox(&g_Config.m_TcAnonymousSkin, "Anonymous skin", g_Config.m_TcAnonymousSkin, &Button))
+			{
+				g_Config.m_TcAnonymousSkin ^= 1;
+				m_NeedSendinfo = true;
+			}
+			static bool s_ShowSkins = false;
+			static CButtonContainer s_Gear;
+			TextRender()->SetFontPreset(EFontPreset::ICON_FONT);
+			if(DoButton_Menu(&s_Gear, FontIcon::GEAR, s_ShowSkins, &Gear))
+				s_ShowSkins = !s_ShowSkins;
+			TextRender()->SetFontPreset(EFontPreset::DEFAULT_FONT);
+			if(s_ShowSkins)
+			{
+				static int s_aSkinIds[CSkins::NUM_PLAYER_SKINS];
+				CUIRect aColumns[2];
+				MainView.VSplitMid(&aColumns[0], &aColumns[1], 12.0f);
+				const float Height = std::min(32.0f, MainView.h / 8);
+				for(int i = 0; i < CSkins::NUM_PLAYER_SKINS; ++i)
+				{
+					CUIRect &Column = aColumns[i / 8];
+					CUIRect Row, Preview, Name, Check;
+					Column.HSplitTop(Height, &Row, &Column);
+					Row.Margin(1.0f, &Row);
+					Row.VSplitLeft(Height * 1.4f, &Preview, &Name);
+					Name.VSplitRight(18.0f, &Name, &Check);
+					Check.HMargin(std::max(0.0f, (Check.h - 18.0f) / 2), &Check);
+					const char *pName = CSkins::VanillaPlayerSkin(i);
+					CTeeRenderInfo Info;
+					Info.Apply(GameClient()->m_Skins.Find(pName));
+					Info.ApplyColors(0, 0, 0);
+					Info.m_Size = Height * 0.85f;
+					vec2 Offset;
+					CRenderTools::GetRenderTeeOffsetToRenderedTee(CAnimState::GetIdle(), &Info, Offset);
+					RenderTools()->RenderTee(CAnimState::GetIdle(), &Info, EMOTE_NORMAL, vec2(1, 0), Preview.Center() + Offset, 1.0f);
+					Ui()->DoLabel(&Name, pName, 13.0f, TEXTALIGN_ML);
+					const int Bit = 1 << i;
+					if(DoButton_CheckBox(&s_aSkinIds[i], "", (g_Config.m_TcAnonymousMask & Bit) != 0, &Check) && g_Config.m_TcAnonymousMask != Bit)
+					{
+						g_Config.m_TcAnonymousMask ^= Bit;
+						if(g_Config.m_TcAnonymousSkin)
+							m_NeedSendinfo = true;
+					}
+				}
+			}
 		}
 	}
 	else if(g_Config.m_UiSettingsPage == SETTINGS_PROFILES) // TClient
