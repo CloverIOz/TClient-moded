@@ -1565,6 +1565,21 @@ void CChat::RenderTranslatePanel(float Width, float InputY)
 	RenderTools()->RenderCursor(Mouse, 12.0f);
 }
 
+// DDNet checks the length of the *next* message against the time
+// since the previous send. Allow two server ticks for packet timing.
+static int64_t ChatDelay(const char *pText)
+{
+	if(*pText == '/')
+		return time_freq();
+	int Length = 0;
+	while(*pText)
+	{
+		str_utf8_decode(&pText);
+		++Length;
+	}
+	return time_freq() * std::max(1, (Length + 31) / 32) + 2 * time_freq() / SERVER_TICK_SPEED;
+}
+
 void CChat::OnRender()
 {
 	if(Client()->State() != IClient::STATE_ONLINE && Client()->State() != IClient::STATE_DEMOPLAYBACK)
@@ -1578,11 +1593,14 @@ void CChat::OnRender()
 		{
 			if(i == 0)
 			{
-				SendChat(pEntry->m_Team, pEntry->m_aText);
+				if(time() - m_LastChatSend >= ChatDelay(pEntry->m_aText))
+				{
+					SendChat(pEntry->m_Team, pEntry->m_aText);
+					--m_PendingChatCounter;
+				}
 				break;
 			}
 		}
-		--m_PendingChatCounter;
 	}
 
 	// Keep the send queue running even if the last visible message expired.
@@ -1854,7 +1872,7 @@ void CChat::SendChatQueued(const char *pLine, int Team)
 
 	bool AddEntry = false;
 
-	if(m_LastChatSend + time_freq() < time())
+	if(!m_PendingChatCounter && (!m_LastChatSend || time() - m_LastChatSend >= ChatDelay(pLine)))
 	{
 		SendChat(Team, pLine);
 		AddEntry = true;
