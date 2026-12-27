@@ -228,6 +228,10 @@ void CMenus::RenderSettings(CUIRect MainView)
 			Ui()->DoLabel(&Button, "Визуал", 20.0f, TEXTALIGN_ML);
 			MainView.HSplitTop(5.0f, nullptr, &MainView);
 			MainView.HSplitTop(20.0f, &Button, &MainView);
+			if(DoButton_CheckBox(&g_Config.m_TcReverseLook, "Разворот взгляда на 180°", g_Config.m_TcReverseLook, &Button))
+				g_Config.m_TcReverseLook ^= 1;
+			MainView.HSplitTop(5.0f, nullptr, &MainView);
+			MainView.HSplitTop(20.0f, &Button, &MainView);
 			if(DoButton_CheckBox(&g_Config.m_TcSpinCrosshair, "SpinCrosshair", g_Config.m_TcSpinCrosshair, &Button))
 				g_Config.m_TcSpinCrosshair ^= 1;
 

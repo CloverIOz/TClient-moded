@@ -1033,6 +1033,9 @@ void CPlayers::RenderPlayer(
 		}
 	}
 
+	const vec2 Look = Local && !Spec && !RenderGhost && g_Config.m_TcReverseLook &&
+		Client()->State() == IClient::STATE_ONLINE ? -Direction : Direction;
+
 	// render the "shadow" tee
 	if(!RenderGhost && (g_Config.m_ClUnpredictedShadow == 3 || (Local && g_Config.m_ClUnpredictedShadow == 1) || (!Local && g_Config.m_ClUnpredictedShadow == 2)))
 	{
@@ -1043,10 +1046,10 @@ void CPlayers::RenderPlayer(
 				vec2(GameClient()->m_Snap.m_aCharacters[ClientId].m_Cur.m_X, GameClient()->m_Snap.m_aCharacters[ClientId].m_Cur.m_Y),
 				Client()->IntraGameTick(g_Config.m_ClDummy));
 
-		RenderTools()->RenderTee(&State, &RenderInfo, Player.m_Emote, Direction, ShadowPosition, g_Config.m_ClUnpredictedShadowAlpha / 100.f, Local); // render ghost
+		RenderTools()->RenderTee(&State, &RenderInfo, Player.m_Emote, Look, ShadowPosition, g_Config.m_ClUnpredictedShadowAlpha / 100.f, Local); // render ghost
 	}
 
-	RenderTools()->RenderTee(&State, &RenderInfo, Player.m_Emote, Direction, Position, Alpha, Local);
+	RenderTools()->RenderTee(&State, &RenderInfo, Player.m_Emote, Look, Position, Alpha, Local);
 	if(g_Config.m_TcShowRealHitbox && Local && !Spec && !RenderGhost)
 	{
 		Graphics()->TextureClear();

@@ -478,6 +478,14 @@ int CControls::SnapInput(int *pData)
 
 	// Only rotate the outgoing copy. The local cursor and dummy keep the real aim.
 	CNetObj_PlayerInput Outgoing = Input;
+	// DDNet shares the target vector between eyes, weapons and hook.
+	// Do not override SpinCrosshair or the aim on either edge of a shot.
+	if(g_Config.m_TcReverseLook && !g_Config.m_TcSpinCrosshair && !UsingWeapon &&
+		(Input.m_PlayerFlags & PLAYERFLAG_PLAYING) && Snap.m_pLocalCharacter && !Snap.m_SpecInfo.m_Active)
+	{
+		Outgoing.m_TargetX = -Input.m_TargetX;
+		Outgoing.m_TargetY = -Input.m_TargetY;
+	}
 	const int64_t Now = time_get();
 	if(Spin)
 	{
