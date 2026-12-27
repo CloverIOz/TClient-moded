@@ -123,10 +123,24 @@ void CChat::RebuildChat()
 	}
 }
 
+void CChat::TrimHistory()
+{
+	if(g_Config.m_TcSessionChat)
+		return;
+	m_HistoryOffset = 0;
+	while(m_LineCount > DEFAULT_LINES)
+	{
+		--m_LineCount;
+		m_aLines[(m_CurrentLine + MAX_LINES - m_LineCount) % MAX_LINES].Reset(*this);
+	}
+}
+
 void CChat::ClearLines()
 {
+	m_LineCount = m_HistoryOffset = 0;
 	for(auto &Line : m_aLines)
-		Line.Reset(*this);
+		if(Line.m_Initialized)
+			Line.Reset(*this);
 	m_PrevScoreBoardShowed = false;
 	m_PrevShowChat = false;
 }
@@ -283,6 +297,12 @@ bool CChat::OnInput(const IInput::CEvent &Event)
 		if(m_Panel.m_List >= 0 && (Event.m_Key == KEY_MOUSE_WHEEL_UP || Event.m_Key == KEY_MOUSE_WHEEL_DOWN))
 		{
 			m_Panel.m_Scroll += Event.m_Key == KEY_MOUSE_WHEEL_UP ? -3 : 3;
+			return true;
+		}
+		if(g_Config.m_TcSessionChat && !m_Panel.m_Open && (Event.m_Key == KEY_MOUSE_WHEEL_UP || Event.m_Key == KEY_MOUSE_WHEEL_DOWN))
+		{
+			const int Step = Event.m_Key == KEY_MOUSE_WHEEL_UP ? 3 : -3;
+			m_HistoryOffset = std::clamp(m_HistoryOffset + Step, 0, std::max(0, m_LineCount - 1));
 			return true;
 		}
 		if(m_Panel.m_Open && (Event.m_Key == KEY_ESCAPE || Event.m_Key == KEY_MOUSE_2))
@@ -593,6 +613,7 @@ void CChat::EnableMode(int Team)
 
 void CChat::DisableMode()
 {
+	m_HistoryOffset = 0;
 	if(m_Mode != MODE_NONE)
 	{
 		m_Mode = MODE_NONE;
@@ -820,7 +841,7 @@ void CChat::AddLine(int ClientId, int Team, const char *pLine)
 	// 0 = global; 1 = team; 2 = sending whisper; 3 = receiving whisper
 
 	// If it's a client message, m_aText will have ": " prepended so we have to work around it.
-	if(PreviousLine.m_Initialized &&
+	if(!g_Config.m_TcSessionChat && PreviousLine.m_Initialized &&
 		PreviousLine.m_TeamNumber == Team &&
 		PreviousLine.m_ClientId == ClientId &&
 		str_comp(PreviousLine.m_aText, pLine) == 0 &&
@@ -838,6 +859,13 @@ void CChat::AddLine(int ClientId, int Team, const char *pLine)
 	}
 
 	m_CurrentLine = (m_CurrentLine + 1) % MAX_LINES;
+	if(m_LineCount < MAX_LINES)
+		++m_LineCount;
+	if(m_HistoryOffset)
+		m_HistoryOffset = std::min(m_HistoryOffset + 1, m_LineCount - 1);
+	TrimHistory();
+	if(m_LineCount > DEFAULT_LINES)
+		InvalidateLine(m_aLines[(m_CurrentLine + MAX_LINES - DEFAULT_LINES) % MAX_LINES]);
 
 	CLine &CurrentLine = m_aLines[m_CurrentLine];
 	CurrentLine.Reset(*this);
@@ -998,6 +1026,7 @@ void CChat::AddLine(int ClientId, int Team, const char *pLine)
 
 void CChat::OnPrepareLines(float y)
 {
+	TrimHistory();
 	float x = 5.0f;
 	float FontSize = this->FontSize();
 
@@ -1030,7 +1059,7 @@ void CChat::OnPrepareLines(float y)
 	float TextBegin = Begin + RealMsgPaddingX / 2.0f;
 	int OffsetType = IsScoreBoardOpen ? 1 : 0;
 
-	for(int i = 0; i < MAX_LINES; i++)
+	for(int i = m_HistoryOffset; i < m_LineCount; i++)
 	{
 		CLine &Line = m_aLines[((m_CurrentLine - i) + MAX_LINES) % MAX_LINES];
 		if(!Line.m_Initialized)
@@ -1726,7 +1755,7 @@ void CChat::OnRender()
 	CLine *pClickedLine = nullptr;
 	float Slide = 0.0f;
 	const bool Globes = IsActive() && !GameClient()->m_GameConsole.IsActive() && !GameClient()->m_Menus.IsActive();
-	for(int i = 0; i < MAX_LINES; i++)
+	for(int i = m_HistoryOffset; i < m_LineCount; i++)
 	{
 		CLine &Line = m_aLines[((m_CurrentLine - i) + MAX_LINES) % MAX_LINES];
 		if(!Line.m_Initialized)

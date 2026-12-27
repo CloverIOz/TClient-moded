@@ -214,7 +214,15 @@ void CMenus::RenderSettings(CUIRect MainView)
 	else if(IsModedPage(g_Config.m_UiSettingsPage))
 	{
 		GameClient()->m_MenuBackground.ChangePosition(CMenuBackground::POS_SETTINGS_LANGUAGE);
-		if(g_Config.m_UiSettingsPage == SETTINGS_MODED_VISUAL)
+		if(g_Config.m_UiSettingsPage == SETTINGS_MODED_OTHER)
+		{
+			MainView.HSplitTop(30.0f, &Button, &MainView);
+			Ui()->DoLabel(&Button, "Другое", 20.0f, TEXTALIGN_ML);
+			MainView.HSplitTop(20.0f, &Button, &MainView);
+			if(DoButton_CheckBox(&g_Config.m_TcSessionChat, "История чата за сессию (4096 сообщений)", g_Config.m_TcSessionChat, &Button))
+				g_Config.m_TcSessionChat ^= 1;
+		}
+		else if(g_Config.m_UiSettingsPage == SETTINGS_MODED_VISUAL)
 		{
 			MainView.HSplitTop(30.0f, &Button, &MainView);
 			Ui()->DoLabel(&Button, "Визуал", 20.0f, TEXTALIGN_ML);

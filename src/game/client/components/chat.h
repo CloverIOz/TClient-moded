@@ -38,7 +38,8 @@ class CChat : public CComponent
 
 	enum
 	{
-		MAX_LINES = 64,
+		MAX_LINES = 4096,
+		DEFAULT_LINES = 64,
 	};
 
 	CLineInputBuffered<MAX_CHAT_LENGTH> m_Input;
@@ -48,7 +49,7 @@ class CChat : public CComponent
 		CLine();
 		void Reset(CChat &This);
 
-		bool m_Initialized;
+		bool m_Initialized = false;
 		int64_t m_Time;
 		float m_aYOffset[2];
 		int m_ClientId;
@@ -101,7 +102,10 @@ class CChat : public CComponent
 	bool m_PrevScoreBoardShowed;
 	bool m_PrevShowChat;
 
-	CLine m_aLines[MAX_LINES];
+	std::vector<CLine> m_aLines = std::vector<CLine>(MAX_LINES);
+	int m_LineCount = 0;
+	int m_HistoryOffset = 0;
+	void TrimHistory();
 	int m_CurrentLine;
 
 	enum

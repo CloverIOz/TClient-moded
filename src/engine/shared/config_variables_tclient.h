@@ -291,6 +291,7 @@ MACRO_CONFIG_INT(TcShowhudDummySpeed, tc_showhud_dummy_speed, 0, 0, 1, CFGFLAG_C
 MACRO_CONFIG_INT(TcShowhudDummyAngle, tc_showhud_dummy_angle, 0, 0, 1, CFGFLAG_CLIENT | CFGFLAG_SAVE, "Show ingame HUD (Dummy Aim Angle)")
 
 // TClientModed chat
+MACRO_CONFIG_INT(TcSessionChat, tc_session_chat, 0, 0, 1, CFGFLAG_CLIENT | CFGFLAG_SAVE, "Keep up to 4096 chat messages during a connection")
 MACRO_CONFIG_INT(TcAnimChatMessage, tc_anim_chat_message, 0, 0, 1, CFGFLAG_CLIENT | CFGFLAG_SAVE, "Animate new chat messages")
 MACRO_CONFIG_INT(TcAnimChatMessageMs, tc_anim_chat_message_ms, 300, 30, 1000, CFGFLAG_CLIENT | CFGFLAG_SAVE, "Chat message entrance time in milliseconds")
 MACRO_CONFIG_INT(TcAnimChatOpen, tc_anim_chat_open, 0, 0, 1, CFGFLAG_CLIENT | CFGFLAG_SAVE, "Animate opening chat")
