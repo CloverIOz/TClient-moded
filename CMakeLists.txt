@@ -2892,6 +2892,7 @@ if(CLIENT)
     components/sounds.h
     components/spectator.cpp
     components/spectator.h
+    components/spider.cpp
     components/statboard.cpp
     components/statboard.h
     components/tclient/bg_draw.cpp

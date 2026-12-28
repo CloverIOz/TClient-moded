@@ -1233,6 +1233,7 @@ void CPlayers::OnRender()
 	constexpr float PlayerBorderBuffer = 100.0f;
 	ScreenRect.Expand(PlayerBorderBuffer);
 
+	RenderSpider();
 	UpdateMorphSpawn();
 
 	// render everyone else's hook, then our own
@@ -1319,6 +1320,7 @@ float MorphEase(float T, float Begin, float End)
 
 void CPlayers::OnReset()
 {
+	m_Spider = {};
 	for(auto &Morph : m_aMorphs)
 		Morph = {};
 	m_HideLocalTee = false;

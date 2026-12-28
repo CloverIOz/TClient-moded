@@ -799,3 +799,10 @@ MACRO_CONFIG_INT(GfxRenderThreadCount, gfx_render_thread_count, 3, 0, 0, CFGFLAG
 MACRO_CONFIG_INT(GfxDriverIsBlocked, gfx_driver_is_blocked, 0, 0, 1, CFGFLAG_SAVE | CFGFLAG_CLIENT, "If 1, the current driver is in a blocked error state.")
 
 MACRO_CONFIG_INT(ClVideoRecorderFPS, cl_video_recorder_fps, 60, 1, 1000, CFGFLAG_SAVE | CFGFLAG_CLIENT, "At which FPS the videorecorder should record demos.")
+
+MACRO_CONFIG_INT(TcSpider, tc_spider, 0, 0, 1, CFGFLAG_CLIENT | CFGFLAG_SAVE, "Show local spider companion")
+MACRO_CONFIG_INT(TcSpiderSize, tc_spider_size, 100, 60, 150, CFGFLAG_CLIENT | CFGFLAG_SAVE, "Spider scale in percent")
+MACRO_CONFIG_COL(TcSpiderBody, tc_spider_body, 0xA12A15, CFGFLAG_CLIENT | CFGFLAG_SAVE, "Spider body")
+MACRO_CONFIG_COL(TcSpiderMark, tc_spider_mark, 0xFCF582, CFGFLAG_CLIENT | CFGFLAG_SAVE, "Spider hourglass marking")
+MACRO_CONFIG_COL(TcSpiderEyes, tc_spider_eyes, 0x00FF90, CFGFLAG_CLIENT | CFGFLAG_SAVE, "Spider eyes")
+MACRO_CONFIG_COL(TcSpiderSilk, tc_spider_silk, 0x945AE8, CFGFLAG_CLIENT | CFGFLAG_SAVE, "Spider silk")

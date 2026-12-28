@@ -11,6 +11,21 @@ class CPlayers : public CComponent
 {
 	friend class CGhost;
 
+	struct CSpider
+	{
+		enum EMode { DROP, WALK, JUMP, SILK };
+		EMode m_Mode = DROP;
+		vec2 m_Pos{}, m_Vel{}, m_Up{0, -1}, m_Start{}, m_Target{}, m_LandingNormal{}, m_Anchor{};
+		vec2 m_aFeet[8]{}, m_aLift[8]{}, m_aGoal[8]{};
+		float m_Time = 0, m_Phase = 0, m_Remainder = 0, m_Squash = 0, m_Cooldown = 0;
+		float m_Dir = 1, m_Scale = 1, m_Duration = 0;
+		int m_ClientId = -1;
+		bool m_Planted = false;
+	} m_Spider;
+	void RenderSpider();
+	void StepSpider(vec2 Player);
+	void DrawSpider(vec2 Player);
+
 	struct CMorphSpawn
 	{
 		vec2 m_Position = vec2(0, 0);

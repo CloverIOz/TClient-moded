@@ -222,16 +222,16 @@ void CMenus::RenderSettings(CUIRect MainView)
 		GameClient()->m_MenuBackground.ChangePosition(CMenuBackground::POS_SETTINGS_LANGUAGE);
 		const bool Visual = g_Config.m_UiSettingsPage == SETTINGS_MODED_VISUAL;
 		const bool Other = g_Config.m_UiSettingsPage == SETTINGS_MODED_OTHER;
-		enum { SPIN, DIAGONAL, MORPH, SKINS, NUM_GEARS };
+		enum { SPIN, DIAGONAL, MORPH, SPIDER, SKINS, NUM_GEARS };
 		static CButtonContainer s_aGear[NUM_GEARS];
 		static bool s_aOpen[NUM_GEARS] = {};
 		constexpr float Pitch = 21.0f;
 		constexpr float Padding = 10.0f;
 		constexpr float Title = 24.0f;
 		constexpr int Rows = CSkins::NUM_PLAYER_SKINS / 2;
-		const float BaseHeight = 2 * Padding + Title + (Visual ? 5 : 1) * Pitch;
-		const float SkinHeight = std::min(25.0f, (MainView.h - BaseHeight - 5 * Pitch) / Rows);
-		const float aFull[] = {Pitch, Pitch, 2 * Pitch, Pitch + Rows * SkinHeight};
+		const float BaseHeight = 2 * Padding + Title + (Visual ? 6 : 1) * Pitch;
+		const float SkinHeight = std::min(25.0f, (MainView.h - BaseHeight - 8 * Pitch) / Rows);
+		const float aFull[] = {Pitch, Pitch, 2 * Pitch, 3 * Pitch, Pitch + Rows * SkinHeight};
 		float aHeight[NUM_GEARS] = {};
 		CUIRect Panel = MainView;
 		Panel.h = BaseHeight;
@@ -319,6 +319,25 @@ void CMenus::RenderSettings(CUIRect MainView)
 				Ui()->DoLabel(&Line, "Цвет оболочки и осколков", 13.0f, TEXTALIGN_ML);
 				DoButton_ColorPicker(&Color, &g_Config.m_TcMorphSpawnColor, false);
 				GameClient()->m_Tooltips.DoToolTip(&g_Config.m_TcMorphSpawnColor, &Color, "Выбрать цвет акцента Morph Spawn");
+			});
+			Toggle(g_Config.m_TcSpider, "Паук питомец", "Бегает по стенам и потолку, прыгает и догоняет вас на паутине. Виден только вам.", SPIDER);
+			Details(SPIDER, [&](CUIRect Area) {
+				Slider(Area, g_Config.m_TcSpiderSize, "Размер", 60, 150, "%", "Масштаб тела, лап, области столкновения и нити.");
+				auto Colors = [&](const char *pLeft, unsigned &LeftColor, const char *pRight, unsigned &RightColor) {
+					CUIRect Cells[2], Picker;
+					Row(Area).VSplitMid(&Cells[0], &Cells[1], 14.0f);
+					for(int i = 0; i < 2; ++i)
+					{
+						unsigned *pValue = i ? &RightColor : &LeftColor;
+						const char *pLabel = i ? pRight : pLeft;
+						Cells[i].VSplitRight(45.0f, &Cells[i], &Picker);
+						Ui()->DoLabel(&Cells[i], pLabel, 13.0f, TEXTALIGN_ML);
+						DoButton_ColorPicker(&Picker, pValue, false);
+						GameClient()->m_Tooltips.DoToolTip(pValue, &Picker, pLabel);
+					}
+				};
+				Colors("Цвет тела", g_Config.m_TcSpiderBody, "Цвет отметины", g_Config.m_TcSpiderMark);
+				Colors("Цвет глаз", g_Config.m_TcSpiderEyes, "Цвет паутины", g_Config.m_TcSpiderSilk);
 			});
 			Toggle(g_Config.m_TcAnonymousSkin, "Anonymous skin", "Во время игры меняет ванильный скин основного игрока по таймеру. Ник и дамми остаются прежними.", SKINS);
 			Details(SKINS, [&](CUIRect Area) {
