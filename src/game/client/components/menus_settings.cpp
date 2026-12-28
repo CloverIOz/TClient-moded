@@ -137,6 +137,7 @@ void CMenus::RenderSettings(CUIRect MainView)
 		const int Corners = SubTab || BetterTabs ? IGraphics::CORNER_ALL : IGraphics::CORNER_R;
 		if(DoButton_MenuTab(&s_aTabButtons[Id], Tab.m_pLabel, Selected, &Button, Corners, &m_aAnimatorsSettingsTab[Id]))
 		{
+			GameClient()->m_Tooltips.OnReset();
 			if(Id == SETTINGS_MODED_TOGGLE)
 				m_ModedExpanded = !m_ModedExpanded;
 			else if(Id == SETTINGS_BEST_TOGGLE)

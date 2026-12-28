@@ -4,6 +4,7 @@
 
 #include <base/time.h>
 
+#include <game/client/gameclient.h>
 #include <game/client/ui.h>
 
 CTooltips::CTooltips()
@@ -13,9 +14,8 @@ CTooltips::CTooltips()
 
 void CTooltips::OnReset()
 {
-	m_HoverTime = -1;
-	m_Tooltips.clear();
 	ClearActiveTooltip();
+	m_Tooltips.clear();
 }
 
 void CTooltips::SetActiveTooltip(CTooltip &Tooltip)
@@ -25,6 +25,7 @@ void CTooltips::SetActiveTooltip(CTooltip &Tooltip)
 
 inline void CTooltips::ClearActiveTooltip()
 {
+	m_HoverTime = -1;
 	m_ActiveTooltip.reset();
 	m_PreviousTooltip.reset();
 }
@@ -68,7 +69,20 @@ void CTooltips::DoToolTip(const void *pId, const CUIRect *pNearRect, const char 
 
 void CTooltips::OnRender()
 {
-	if(g_Config.m_TcModedTips && Ui()->HotItem() && (!m_ActiveTooltip || !m_ActiveTooltip->get().m_OnScreen))
+	// HotItem can survive the last menu frame. Only accept explicit scoreboard
+	// tooltips outside the menu, never descriptions inferred from a stale ID.
+	const bool MenuActive = GameClient()->m_Menus.IsActive();
+	const bool Requested = m_ActiveTooltip && m_ActiveTooltip->get().m_OnScreen;
+	if(!Ui()->Enabled() || GameClient()->m_GameConsole.IsActive() || GameClient()->m_Chat.IsActive() ||
+		(!MenuActive && (!Requested || !GameClient()->m_Scoreboard.IsActive())) ||
+		((Requested || (MenuActive && Ui()->HotItem())) && !Kernel()->RequestInterface<IEngineGraphics>()->WindowActive()))
+	{
+		if(!m_Tooltips.empty())
+			OnReset();
+		return;
+	}
+
+	if(MenuActive && g_Config.m_TcModedTips && !Requested && Ui()->HotItem() && Ui()->HotItem() == Ui()->NextHotItem())
 	{
 		const void *pHot = Ui()->HotItem();
 		if(const char *pText = Moded::Description(pHot))
@@ -81,14 +95,12 @@ void CTooltips::OnRender()
 	{
 		CTooltip &Tooltip = m_ActiveTooltip.value();
 
-		if(Ui()->HotItem() != Tooltip.m_pId || !Tooltip.m_Rect.Inside(Ui()->MousePos()))
+		if(!Tooltip.m_OnScreen || Ui()->HotItem() != Tooltip.m_pId || !Tooltip.m_Rect.Inside(Ui()->MousePos()))
 		{
 			Tooltip.m_OnScreen = false;
 			ClearActiveTooltip();
 			return;
 		}
-		if(!Tooltip.m_OnScreen)
-			return;
 		Tooltip.m_OnScreen = false;
 
 		// Reset hover time if a different tooltip is active.

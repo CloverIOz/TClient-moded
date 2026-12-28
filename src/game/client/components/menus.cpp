@@ -709,8 +709,11 @@ void CMenus::RenderMenubar(CUIRect Box, IClient::EClientState ClientState)
 	{
 		if(ClientState == IClient::STATE_OFFLINE)
 			SetMenuPage(NewPage);
-		else
+		else if(m_GamePage != NewPage)
+		{
+			GameClient()->m_Tooltips.OnReset();
 			m_GamePage = NewPage;
+		}
 	}
 }
 
@@ -2318,6 +2321,7 @@ void CMenus::SetActive(bool Active)
 {
 	if(Active != m_MenuActive)
 	{
+		GameClient()->m_Tooltips.OnReset();
 		Ui()->SetHotItem(nullptr);
 		Ui()->SetActiveItem(nullptr);
 	}
@@ -2617,6 +2621,8 @@ const CMenus::CMenuImage *CMenus::FindMenuImage(const char *pName)
 void CMenus::SetMenuPage(int NewPage)
 {
 	const int OldPage = m_MenuPage;
+	if(OldPage != NewPage)
+		GameClient()->m_Tooltips.OnReset();
 	m_MenuPage = NewPage;
 	if(NewPage >= PAGE_INTERNET && NewPage <= PAGE_FAVORITE_COMMUNITY_5)
 	{
