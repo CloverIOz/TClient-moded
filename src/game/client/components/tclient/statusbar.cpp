@@ -68,7 +68,7 @@ void CStatusBar::AngleRender()
 {
 	CNetObj_Character *pCharacter = &GameClient()->m_Snap.m_aCharacters[m_PlayerId].m_Cur;
 	float Angle = 0.0f;
-	if(g_Config.m_TcSpinCrosshair && m_PlayerId == GameClient()->m_Snap.m_LocalClientId &&
+	if(GameClient()->m_RiskyVisualsUnlocked && g_Config.m_TcSpinCrosshair && m_PlayerId == GameClient()->m_Snap.m_LocalClientId &&
 		!GameClient()->m_Snap.m_SpecInfo.m_Active && Client()->State() == IClient::STATE_ONLINE)
 	{
 		Angle = angle(GameClient()->m_Controls.m_aMousePos[g_Config.m_ClDummy]);

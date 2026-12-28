@@ -1038,7 +1038,7 @@ void CPlayers::RenderPlayer(
 		}
 	}
 
-	const vec2 Look = Local && !Spec && !RenderGhost && g_Config.m_TcReverseLook &&
+	const vec2 Look = Local && !Spec && !RenderGhost && GameClient()->m_RiskyVisualsUnlocked && g_Config.m_TcReverseLook &&
 		Client()->State() == IClient::STATE_ONLINE ? -Direction : Direction;
 
 	// render the "shadow" tee

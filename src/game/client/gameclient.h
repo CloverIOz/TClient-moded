@@ -227,6 +227,7 @@ public:
 	CInputCorrection m_aFCorrections[MAX_CLIENTS]{};
 	CEffects m_Effects;
 	CScoreboard m_Scoreboard;
+	bool m_RiskyVisualsUnlocked = false;
 	CSharedGunpacks m_SharedGunpacks;
 	CShowPoints m_ShowPoints;
 	CStatboard m_Statboard;
@@ -597,6 +598,7 @@ public:
 		float m_Angle;
 		bool m_Active;
 		bool m_ChatIgnore;
+		bool m_ScoreboardPinned = false;
 		bool m_EmoticonIgnore;
 		bool m_Friend;
 		bool m_Foe;

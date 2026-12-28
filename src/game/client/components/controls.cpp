@@ -468,7 +468,7 @@ int CControls::SnapInput(int *pData)
 	auto &LastInput = m_aLastData[g_Config.m_ClDummy];
 	// Compatible servers handle the effect separately, so all input stays unmodified.
 	const auto &Snap = GameClient()->m_Snap;
-	const bool CanRotate = (Input.m_PlayerFlags & PLAYERFLAG_PLAYING) && Snap.m_pLocalCharacter &&
+	const bool CanRotate = GameClient()->m_RiskyVisualsUnlocked && (Input.m_PlayerFlags & PLAYERFLAG_PLAYING) && Snap.m_pLocalCharacter &&
 		!Snap.m_SpecInfo.m_Active && in_range(Snap.m_LocalClientId, MAX_CLIENTS - 1);
 	const bool Diagonal = CanRotate && g_Config.m_TcDiagonalAim;
 	const bool Spin = CanRotate && !Diagonal && g_Config.m_TcSpinCrosshair && !Snap.m_apSpinCrosshairs[Snap.m_LocalClientId];
@@ -486,7 +486,7 @@ int CControls::SnapInput(int *pData)
 	CNetObj_PlayerInput Outgoing = Input;
 	// DDNet shares the target vector between eyes, weapons and hook.
 	// Do not override SpinCrosshair or the aim on either edge of a shot.
-	if(g_Config.m_TcReverseLook && !Diagonal && !g_Config.m_TcSpinCrosshair && !UsingWeapon &&
+	if(CanRotate && g_Config.m_TcReverseLook && !Diagonal && !g_Config.m_TcSpinCrosshair && !UsingWeapon &&
 		(Input.m_PlayerFlags & PLAYERFLAG_PLAYING) && Snap.m_pLocalCharacter && !Snap.m_SpecInfo.m_Active)
 	{
 		Outgoing.m_TargetX = -Input.m_TargetX;

@@ -225,11 +225,13 @@ void CMenus::RenderSettings(CUIRect MainView)
 		enum { SPIN, DIAGONAL, MORPH, SPIDER, SKINS, NUM_GEARS };
 		static CButtonContainer s_aGear[NUM_GEARS];
 		static bool s_aOpen[NUM_GEARS] = {};
-		constexpr float Pitch = 21.0f;
-		constexpr float Padding = 10.0f;
-		constexpr float Title = 24.0f;
+		constexpr float Pitch = 19.0f;
+		constexpr float Padding = 8.0f;
+		constexpr float Title = 22.0f;
 		constexpr int Rows = CSkins::NUM_PLAYER_SKINS / 2;
-		const float BaseHeight = 2 * Padding + Title + (Visual ? 6 : 1) * Pitch;
+		const float FrameHeight = 2 * Padding + Title + 3 * Pitch;
+		const float Gap = 7.0f;
+		const float BaseHeight = Visual ? 2 * FrameHeight + Gap : 2 * Padding + Title + Pitch;
 		const float SkinHeight = std::min(25.0f, (MainView.h - BaseHeight - 8 * Pitch) / Rows);
 		const float aFull[] = {Pitch, Pitch, 2 * Pitch, 3 * Pitch, Pitch + Rows * SkinHeight};
 		float aHeight[NUM_GEARS] = {};
@@ -245,12 +247,41 @@ void CMenus::RenderSettings(CUIRect MainView)
 				Panel.h += aHeight[i];
 			}
 		}
-		Panel.Draw(ColorRGBA(0.55f, 0.7f, 0.95f, 0.24f), IGraphics::CORNER_ALL, 9.0f);
-		Panel.Margin(1.0f, &Panel);
-		Panel.Draw(ColorRGBA(0.025f, 0.043f, 0.09f, 0.96f), IGraphics::CORNER_ALL, 8.0f);
-		Panel.Margin(Padding - 1, &Panel);
-		Panel.HSplitTop(Title, &Button, &Panel);
-		Ui()->DoLabel(&Button, Visual ? "Визуал" : Other ? "Другое" : "Геймплей", 17.0f, TEXTALIGN_ML);
+		auto Frame = [&](const char *pTitle, bool Risk) {
+			Panel.Draw(Risk ? ColorRGBA(0.98f, 0.67f, 0.32f, 0.55f) : ColorRGBA(0.55f, 0.7f, 0.95f, 0.24f), IGraphics::CORNER_ALL, 9.0f);
+			Panel.Margin(1.0f, &Panel);
+			Panel.Draw(ColorRGBA(0.025f, 0.043f, 0.09f, 0.96f), IGraphics::CORNER_ALL, 8.0f);
+			Panel.Margin(Padding - 1, &Panel);
+			Panel.HSplitTop(Title, &Button, &Panel);
+			Ui()->DoLabel(&Button, pTitle, 16.0f, TEXTALIGN_ML);
+		};
+		CUIRect LocalPanel;
+		bool Locked = false;
+		if(Visual)
+		{
+			Panel.HSplitTop(FrameHeight + aHeight[SPIN] + aHeight[DIAGONAL], &Panel, &LocalPanel);
+			LocalPanel.HSplitTop(Gap, nullptr, &LocalPanel);
+			Frame("Сетевые визуалы · риск блокировки", true);
+			CUIRect Lock;
+			Button.VSplitRight(24.0f, nullptr, &Lock);
+			static CButtonContainer s_Lock;
+			bool &Unlocked = GameClient()->m_RiskyVisualsUnlocked;
+			if(Ui()->DoButton_FontIcon(&s_Lock, Unlocked ? FontIcon::LOCK_OPEN : FontIcon::LOCK, 0, &Lock, BUTTONFLAG_LEFT))
+			{
+				Unlocked = !Unlocked;
+				if(!Unlocked)
+				{
+					g_Config.m_TcReverseLook = 0;
+					g_Config.m_TcSpinCrosshair = 0;
+					g_Config.m_TcDiagonalAim = 0;
+					s_aOpen[SPIN] = s_aOpen[DIAGONAL] = false;
+				}
+			}
+			Locked = !Unlocked;
+			GameClient()->m_Tooltips.DoToolTip(&s_Lock, &Lock, "Предупреждение: используйте эти функции на свой страх и риск. За них можно получить бан, так как модераторы могут счесть их похожими на визуальные эффекты, скрывающие аимбот.", 310.0f);
+		}
+		else
+			Frame(Other ? "Другое" : "Геймплей", false);
 
 		auto Row = [&](CUIRect &Area) {
 			CUIRect Line;
@@ -260,6 +291,18 @@ void CMenus::RenderSettings(CUIRect MainView)
 		};
 		auto Toggle = [&](int &Value, const char *pLabel, const char *pHint, int Gear = -1) {
 			CUIRect Line = Row(Panel);
+			if(Locked)
+			{
+				CUIRect Box;
+				Line.VSplitLeft(Line.h, &Box, &Line);
+				Box.Margin(2.0f, &Box);
+				Box.Draw(ColorRGBA(1, 1, 1, 0.12f), IGraphics::CORNER_ALL, 3.0f);
+				Line.VSplitLeft(5.0f, nullptr, &Line);
+				TextRender()->TextColor(0.6f, 0.64f, 0.72f, 1.0f);
+				Ui()->DoLabel(&Line, pLabel, 12.0f, TEXTALIGN_ML);
+				TextRender()->TextColor(TextRender()->DefaultTextColor());
+				return false;
+			}
 			if(Gear >= 0)
 			{
 				CUIRect Icon;
@@ -282,6 +325,8 @@ void CMenus::RenderSettings(CUIRect MainView)
 				return;
 			CUIRect Area;
 			Panel.HSplitTop(aHeight[Gear], &Area, &Panel);
+			if(Locked)
+				return;
 			Area.VSplitLeft(21.0f, nullptr, &Area);
 			Ui()->ClipEnable(&Area);
 			Area.h = aFull[Gear];
@@ -297,7 +342,7 @@ void CMenus::RenderSettings(CUIRect MainView)
 		if(Other)
 			Toggle(g_Config.m_TcSessionChat, "История чата за сессию (4096 сообщений)", "Откройте чат и прокручивайте колесом вверх. При отключении останутся 64 сообщения. История очищается при новом подключении.");
 		else if(!Visual)
-			Ui()->DoLabel(&Panel, "Вар и тим доступны по клику на игрока в таблице счёта.", 13.0f, TEXTALIGN_ML);
+			Toggle(g_Config.m_TcDummyOwner, "Ник владельца над чужим дамми", "По имени [D] Ник ищет игрока с точно таким ником. Сервер не подтверждает владельца. Свой дамми исключён.");
 		else
 		{
 			Toggle(g_Config.m_TcReverseLook, "Разворот взгляда на 180°", "Глаза смотрят назад. В сети вращение имеет приоритет. При стрельбе и хуке передаётся реальный прицел.");
@@ -311,6 +356,9 @@ void CMenus::RenderSettings(CUIRect MainView)
 			Details(DIAGONAL, [&](CUIRect Area) {
 				Slider(Area, g_Config.m_TcDiagonalMs, "Шаг", 80, 500, " мс", "Сколько времени удерживать каждую диагональ.");
 			});
+			Locked = false;
+			Panel = LocalPanel;
+			Frame("Локальные визуалы", false);
 			Toggle(g_Config.m_TcMorphSpawn, "Morph Spawn", "Яйцо раскрывается в точке спавна. Можно сразу двигаться или использовать хук. Эффект виден только вам.", MORPH);
 			Details(MORPH, [&](CUIRect Area) {
 				Slider(Area, g_Config.m_TcMorphSpawnMs, "Длительность", 350, 1600, " мс", "Время от появления оболочки до исчезновения осколков.");

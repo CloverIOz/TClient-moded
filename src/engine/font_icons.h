@@ -61,6 +61,7 @@ namespace FontIcon
 	inline const char *const LAYER_GROUP = "\uF5FD";
 	inline const char *const LIST_UL = "\uF0CA";
 	inline const char *const LOCK = "\uF023";
+	inline const char *const LOCK_OPEN = "\uF3C1";
 	inline const char *const MAGNIFYING_GLASS = "\uF002";
 	inline const char *const MAP = "\uF279";
 	inline const char *const MINUS = "-";
@@ -85,6 +86,7 @@ namespace FontIcon
 	inline const char *const STAR = "\uF005";
 	inline const char *const STOP = "\uF04D";
 	inline const char *const TERMINAL = "\uF120";
+	inline const char *const THUMBTACK = "\uF08D";
 	inline const char *const TRASH = "\uF1F8";
 	inline const char *const TRIANGLE_EXCLAMATION = "\uF071";
 	inline const char *const UNDO = "\uF2EA";

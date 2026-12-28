@@ -405,6 +405,57 @@ public:
 		CNamePlatePartText(This) {}
 };
 
+// DDNet does not publish an owner ID. Only match CClient::DummyName's
+// default spelling against a unique active name in the current snapshot.
+class CNamePlatePartDummyOwner : public CNamePlatePartText
+{
+	char m_aOwner[MAX_NAME_LENGTH] = {};
+	float m_FontSize = 0;
+
+	bool UpdateNeeded(CGameClient &This, const CNamePlateData &Data) override
+	{
+		m_Color = Data.m_Color;
+		return m_FontSize != Data.m_FontSize * 0.65f || str_comp(m_aOwner, Data.m_aName + 4) != 0;
+	}
+
+	void UpdateText(CGameClient &This, const CNamePlateData &Data) override
+	{
+		m_FontSize = Data.m_FontSize * 0.65f;
+		str_copy(m_aOwner, Data.m_aName + 4);
+		CTextCursor Cursor;
+		Cursor.m_FontSize = m_FontSize;
+		This.TextRender()->CreateOrAppendTextContainer(m_TextContainerIndex, &Cursor, m_aOwner);
+	}
+
+public:
+	CNamePlatePartDummyOwner(CGameClient &This) :
+		CNamePlatePartText(This) {}
+
+	void Update(CGameClient &This, const CNamePlateData &Data) override
+	{
+		m_Visible = false;
+		if(!g_Config.m_TcDummyOwner || !Data.m_InGame || !Data.m_ShowName ||
+			Data.m_ClientId == This.m_aLocalIds[0] || Data.m_ClientId == This.m_aLocalIds[1])
+			return;
+		const char *pBase = str_startswith(Data.m_aName, "[D] ");
+		if(!pBase || !pBase[0])
+			return;
+		int Owner = -1;
+		for(int i = 0; i < MAX_CLIENTS; ++i)
+		{
+			if(!This.m_Snap.m_apPlayerInfos[i] || !This.m_aClients[i].m_Active || str_comp(This.m_aClients[i].m_aName, pBase) != 0)
+				continue;
+			if(Owner != -1 || i == This.m_aLocalIds[0] || i == This.m_aLocalIds[1])
+				return;
+			Owner = i;
+		}
+		if(Owner == -1)
+			return;
+		m_Visible = true;
+		CNamePlatePartText::Update(This, Data);
+	}
+};
+
 class CNamePlatePartClan : public CNamePlatePartText
 {
 private:
@@ -757,6 +808,9 @@ private:
 		AddPart<CNamePlatePartFriendMark>(This);
 		AddPart<CNamePlatePartClientId>(This, false);
 		AddPart<CNamePlatePartName>(This);
+		AddPart<CNamePlatePartNewLine>(This);
+
+		AddPart<CNamePlatePartDummyOwner>(This);
 		AddPart<CNamePlatePartNewLine>(This);
 
 		AddPart<CNamePlatePartCoordinate>(This);

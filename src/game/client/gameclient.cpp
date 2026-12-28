@@ -2444,7 +2444,7 @@ void CGameClient::OnNewSnapshot(bool DummySwapped)
 		{
 			if(i == IClient::CONN_DUMMY && !Client()->DummyConnected())
 				continue;
-			const int Speed = g_Config.m_TcSpinCrosshair && !g_Config.m_TcDiagonalAim && i == g_Config.m_ClDummy ? g_Config.m_TcSpinCrosshairSpeed : 0;
+			const int Speed = m_RiskyVisualsUnlocked && g_Config.m_TcSpinCrosshair && !g_Config.m_TcDiagonalAim && i == g_Config.m_ClDummy ? g_Config.m_TcSpinCrosshairSpeed : 0;
 			if(m_aSentSpinSpeed[i] == Speed)
 				continue;
 			CNetMsg_Cl_SpinCrosshair Msg;
@@ -3673,6 +3673,7 @@ void CGameClient::CClientData::Reset()
 	m_Angle = 0.0f;
 	m_Active = false;
 	m_ChatIgnore = false;
+	m_ScoreboardPinned = false;
 	m_EmoticonIgnore = false;
 	m_Friend = false;
 	m_Foe = false;

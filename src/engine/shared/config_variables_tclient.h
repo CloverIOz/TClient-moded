@@ -270,6 +270,7 @@ MACRO_CONFIG_INT(TcShowLocalTimeSeconds, tc_show_local_time_seconds, 1, 0, 1, CF
 MACRO_CONFIG_INT(TcAnonymousSkin, tc_anonymous_skin, 0, 0, 1, CFGFLAG_CLIENT | CFGFLAG_SAVE, "Rotate vanilla skins for the main player")
 MACRO_CONFIG_INT(TcAnonymousInterval, tc_anonymous_interval, 30, 10, 600, CFGFLAG_CLIENT | CFGFLAG_SAVE, "Minimum seconds between automatic skin changes")
 MACRO_CONFIG_INT(TcAnonymousMask, tc_anonymous_mask, 65535, 1, 65535, CFGFLAG_CLIENT | CFGFLAG_SAVE, "Allowed vanilla skins for Anonymous skin")
+MACRO_CONFIG_INT(TcDummyOwner, tc_dummy_owner, 0, 0, 1, CFGFLAG_CLIENT | CFGFLAG_SAVE, "Show a matching player above remote default [D] names")
 MACRO_CONFIG_INT(TcReverseLook, tc_reverse_look, 0, 0, 1, CFGFLAG_CLIENT | CFGFLAG_SAVE, "Reverse the tee gaze while preserving weapon and hook aim")
 MACRO_CONFIG_INT(TcMorphSpawn, tc_morph_spawn, 0, 0, 1, CFGFLAG_CLIENT | CFGFLAG_SAVE, "Play a local shell burst at spawn")
 MACRO_CONFIG_INT(TcMorphSpawnMs, tc_morph_spawn_ms, 900, 350, 1600, CFGFLAG_CLIENT | CFGFLAG_SAVE, "Morph Spawn duration in milliseconds")

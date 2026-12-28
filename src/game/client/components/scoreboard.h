@@ -52,6 +52,8 @@ class CScoreboard : public CComponent
 	public:
 		CScoreboard *m_pScoreboard = nullptr;
 		CButtonContainer m_FriendAction;
+		CButtonContainer m_PinAction;
+		char m_aSelectedName[MAX_NAME_LENGTH] = {};
 		CButtonContainer m_aWarActions[2];
 		CButtonContainer m_MuteAction;
 		CButtonContainer m_EmoticonAction;
@@ -87,6 +89,7 @@ class CScoreboard : public CComponent
 		CCachedText m_Name;
 		CCachedText m_MuteMark;
 		CCachedText m_FriendMark;
+		CCachedText m_PinMark;
 		CCachedText m_Points;
 		CCachedText m_ReadyMark;
 		CCachedText m_Clan;
