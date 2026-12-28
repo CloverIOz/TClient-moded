@@ -41,28 +41,85 @@ vec2 Contact(const CCollision *pMap, vec2 &Pos, float Radius)
 		}
 	return normalize(Normal);
 }
+// March in quarter tiles, then refine only the first hit. All probes have a
+// fixed local budget, independent of map size and render frame rate.
+bool Probe(const CCollision *pMap, vec2 Origin, vec2 Ray, float Range, vec2 &Hit, vec2 &Normal)
+{
+	for(float D = 8; D <= Range; D += 8)
+	{
+		vec2 B = Origin + Ray * D;
+		if(!pMap->CheckPoint(B))
+			continue;
+		vec2 A = B - Ray * 8;
+		for(int i = 0; i < 4; ++i)
+		{
+			const vec2 Mid = (A + B) * 0.5f;
+			if(pMap->CheckPoint(Mid))
+				B = Mid;
+			else
+				A = Mid;
+		}
+		Hit = B;
+		Normal = pMap->CheckPoint(vec2(B.x, A.y)) ? vec2(Ray.x > 0 ? -1 : 1, 0) : vec2(0, Ray.y > 0 ? -1 : 1);
+		return true;
+	}
+	return false;
+}
+}
+
+void CPlayers::PlaceSpider(vec2 Player)
+{
+	auto &S = m_Spider;
+	const float R = 11 * S.m_Scale;
+	float Best = 10000;
+	S.m_Pos = Player;
+	S.m_Mode = CSpider::FALL;
+	for(int i = 0; i < 24; ++i)
+	{
+		const vec2 Ray = direction(i * pi / 12);
+		const vec2 Origin = Player + (i < 6 ? vec2((i % 2 ? 1 : -1) * (48 + i / 2 * 20), 0) : vec2(0, 0));
+		vec2 Hit, N;
+		if(Collision()->CheckPoint(Origin) || !Probe(Collision(), Origin, i < 6 ? vec2(0, 1) : Ray, 160, Hit, N))
+			continue;
+		vec2 Pos = Hit + N * R;
+		const vec2 Up = Contact(Collision(), Pos, R);
+		const float D = distance(Player, Pos);
+		const float Score = std::abs(D - 64) + (N.y > 0 ? 45 : 0);
+		if(Score < Best && Up != vec2(0, 0) && !Collision()->CheckPoint(Pos))
+		{
+			Best = Score;
+			S.m_Mode = CSpider::WALK;
+			S.m_Pos = Pos;
+			S.m_Up = Up;
+		}
+	}
+	S.m_Previous = Player;
+	S.m_Decision = random_float(0.5f, 1.2f);
+	S.m_Dir = random_float() < 0.5f ? -1 : 1;
+	S.m_Remainder = STEP;
 }
 
 void CPlayers::RenderSpider()
 {
 	const auto &Snap = GameClient()->m_Snap;
 	auto &S = m_Spider;
-	if(!g_Config.m_TcSpider || Client()->State() != IClient::STATE_ONLINE || !Snap.m_pLocalCharacter ||
-		Snap.m_LocalClientId < 0 || Snap.m_SpecInfo.m_Active)
+	const bool Spec = Snap.m_SpecInfo.m_Active;
+	if(!g_Config.m_TcSpider || Client()->State() != IClient::STATE_ONLINE ||
+		(!Spec && (!Snap.m_pLocalCharacter || Snap.m_LocalClientId < 0)))
 	{
-		S.m_ClientId = -1;
+		ResetSpider();
 		return;
 	}
-	const vec2 Player = GameClient()->m_aClients[Snap.m_LocalClientId].m_RenderPos;
+	const vec2 Player = Spec ? GameClient()->m_Camera.m_Center : GameClient()->m_aClients[Snap.m_LocalClientId].m_RenderPos;
+	const int Id = Spec ? -2 : Snap.m_LocalClientId;
 	const float Scale = g_Config.m_TcSpiderSize / 100.f;
-	if(S.m_ClientId != Snap.m_LocalClientId || distance(Player, S.m_Pos) > 800)
+	if(S.m_ClientId != Id || distance(Player, S.m_Pos) > 800 || distance(Player, S.m_Previous) > 160)
 	{
 		S = {};
-		S.m_ClientId = Snap.m_LocalClientId;
-		S.m_Pos = Player;
-		for(int i = 0; i < 40 && !Collision()->CheckPoint(S.m_Pos - vec2(0, 4 + 11 * Scale)); ++i)
-			S.m_Pos.y -= 4;
-		S.m_Anchor = S.m_Pos - vec2(0, 10 * Scale);
+		S.m_ClientId = Id;
+		S.m_Spec = Spec;
+		S.m_Scale = Scale;
+		PlaceSpider(Player);
 	}
 	S.m_Scale = Scale;
 	S.m_Remainder += std::clamp(Client()->RenderFrameTime(), 0.f, 0.08f);
@@ -82,82 +139,149 @@ void CPlayers::StepSpider(vec2 Player)
 	const vec2 ToPlayer = Player - S.m_Pos;
 	const float Dist = length(ToPlayer);
 	const vec2 Along = Tangent(S.m_Up);
+	const vec2 Delta = Player - S.m_Previous;
+	S.m_Previous = Player;
+	S.m_Motion = mix(S.m_Motion, Delta / STEP, 0.14f);
+	S.m_Idle = length(Delta) > 0.2f ? 0 : S.m_Idle + STEP;
+	const bool Idle = S.m_Idle > 0.45f;
 	S.m_Time += STEP;
 	S.m_Cooldown -= STEP;
+	S.m_Search -= STEP;
+	S.m_Decision -= STEP;
+	S.m_Rest -= STEP;
 	S.m_Squash *= 0.89f;
 
-	if(Dist > 160 && (S.m_Mode == CSpider::JUMP || (S.m_Mode == CSpider::WALK && S.m_Time > 0.12f)))
-	{
+	// Idle casts prefer nearby walls and ceilings. During pursuit lead the
+	// moving target, and preserve lateral momentum when changing anchors.
+	auto Cast = [&](bool Explore) {
+		const vec2 Ahead = Player + normalize(S.m_Motion) * std::min(112.f, length(S.m_Motion) * 0.28f);
+		float Best = 10000;
+		vec2 Anchor;
+		// Four grazing rays also find the floor ahead on long, flat runs.
+		for(int i = 0; i < 24; ++i)
+		{
+			const vec2 Ray = i < 20 ? direction(i * pi / 10) :
+				normalize(vec2(i % 2 ? 240 : -240, i < 22 ? R : -R));
+			vec2 Hit, N;
+			if(!Probe(Collision(), S.m_Pos, Ray, Explore ? 320 : 384, Hit, N))
+				continue;
+			const float D = distance(Hit, S.m_Pos);
+			if(D < (Explore ? 32 : R + 2) || (Explore && (N.y < 0 || dot(N, S.m_Up) > 0.95f || distance(Hit, Player) > 256)))
+				continue;
+			const float Score = Explore ? D + random_float(0.f, 64.f) :
+				distance(Hit, Ahead) + 0.12f * D - 30 * N.y;
+			if(Score < Best)
+			{
+				Best = Score;
+				Anchor = Hit;
+			}
+		}
+		if(Best == 10000 && (Explore || S.m_Spec))
+			return false;
+		S.m_Fallback = Best == 10000;
+		S.m_Anchor = S.m_Fallback ? Player : Anchor;
+		S.m_Rope = distance(S.m_Pos, S.m_Anchor);
+		S.m_Search = 0.24f;
+		if(S.m_Mode == CSpider::WALK)
+			S.m_Vel = S.m_Up * 155 + normalize(S.m_Anchor - S.m_Pos) * 115;
 		S.m_Mode = CSpider::SILK;
-		S.m_Vel = normalize(ToPlayer) * 220 + S.m_Up * 140;
 		S.m_Time = 0;
+		return true;
+	};
+
+	const bool Chase = Dist > (Idle ? 256 : 150);
+	if(!Idle || Chase)
+		S.m_Rest = 0;
+	if(Chase && S.m_Search <= 0 && (S.m_Mode != CSpider::WALK || S.m_Time > 0.14f))
+	{
+		S.m_Search = 0.25f;
+		Cast(false);
+	}
+
+	bool Leap = false;
+	if(S.m_Mode == CSpider::WALK && Idle && !Chase && S.m_Decision <= 0)
+	{
+		CSpider::EAction Action = CSpider::NONE;
+		const int First = S.m_Up.y > 0.95f && random_float() < 0.6f ? CSpider::DANGLE - 1 : (int)random_float(5.f);
+		for(int i = 0; i < 5 && Action == CSpider::NONE; ++i)
+		{
+			const auto Choice = static_cast<CSpider::EAction>(1 + (First + i) % 5);
+			if(Choice == S.m_Last)
+				continue;
+			if(Choice == CSpider::CLIMB && !Cast(true))
+				continue;
+			if(Choice == CSpider::DANGLE)
+			{
+				if(S.m_Up.y < 0.95f)
+					continue;
+				vec2 Hit, N;
+				float Free = 160;
+				if(Probe(Collision(), S.m_Pos, vec2(0, 1), 192, Hit, N))
+					Free = std::min(Free, Hit.y - S.m_Pos.y - R - 4);
+				if(Free < 64)
+					continue;
+				S.m_Anchor = S.m_Pos - vec2(0, R);
+				S.m_Rope = random_float(64.f, Free);
+				S.m_Duration = random_float(2.f, 4.f);
+				S.m_Mode = CSpider::HANG;
+				S.m_Time = STEP; // Clear the ceiling before the first contact test.
+			}
+			if(Choice == CSpider::REST)
+				S.m_Rest = random_float(1.2f, 2.4f);
+			if(Choice == CSpider::ROAM || Choice == CSpider::LEAP)
+				S.m_Dir = random_float() < 0.5f ? -1 : 1;
+			if(Choice == CSpider::LEAP)
+			{
+				Leap = true;
+				S.m_Cooldown = 0;
+			}
+			Action = Choice;
+		}
+		S.m_Last = Action;
+		S.m_Decision = std::max(0.f, S.m_Rest) + random_float(1.1f, 2.5f);
 	}
 
 	vec2 Normal(0, 0);
 	if(S.m_Mode == CSpider::WALK)
 	{
-		// Patrol past the player, turning back only at the outer edge.
-		if(Dist > 88 && dot(Along, ToPlayer) * S.m_Dir < -2)
+		if(Dist > (Idle ? 224 : 88) && dot(Along, ToPlayer) * S.m_Dir < -2)
+		{
 			S.m_Dir *= -1;
-		const float Speed = std::clamp(85.f + (Dist - 80) * 4, 78.f, 330.f);
+			if(Idle && !Chase)
+				S.m_Rest = random_float(0.35f, 1.1f);
+		}
+		const float Speed = S.m_Rest > 0 ? 0.f : Idle && !Chase ? 76.f : std::clamp(85.f + (Dist - 80) * 5, 78.f, 640.f);
 		S.m_Vel = Along * (Speed * S.m_Dir);
 		S.m_Pos += S.m_Vel * STEP - S.m_Up * 0.32f;
 		Normal = Contact(Collision(), S.m_Pos, R);
 
-		// Probe ahead across gaps and periodically explore a wall or ceiling.
 		const vec2 Ahead = S.m_Pos + Along * (S.m_Dir * 24);
 		const bool Edge = !Collision()->CheckPoint(Ahead - S.m_Up * (R + 6));
-		// Cross over a stationary tee instead of disappearing behind its body.
-		const bool Vault = Dist > 42 && Dist < 52 && S.m_Time > 0.65f &&
-			dot(ToPlayer, Along) * S.m_Dir > 40 && S.m_Up.y < -0.95f;
-		if(S.m_Cooldown <= 0 && (Edge || Vault || S.m_Time > 2 || Dist > 112))
+		if(Speed > 0 && S.m_Cooldown <= 0 && (Leap || (Edge && (!Idle || S.m_Last != CSpider::LEAP))))
 		{
-			S.m_Cooldown = 0.24f;
-			float Best = 130;
-			for(int i = 0; i < 16; ++i)
+			S.m_Cooldown = Leap ? 3.f : 0.25f;
+			for(float D : {112.f, 80.f, 48.f})
 			{
-				const vec2 Ray = direction(i * pi / 8);
-				for(float D = R + 4; D <= 128 + R; D += 4)
-				{
-					vec2 Hit = S.m_Pos + Ray * D;
-					const vec2 N = Contact(Collision(), Hit, R);
-					if(N == vec2(0, 0))
-						continue;
-					const float Score = distance(Hit, Player) + 0.15f * D;
-					if(D > 32 && Score < Best && (dot(N, S.m_Up) < 0.6f ||
-						((Edge || Dist > 112) && dot(Ray, Along) * S.m_Dir > 0.45f)))
-					{
-						Best = Score;
-						S.m_Target = Hit;
-						S.m_LandingNormal = N;
-					}
-					break;
-				}
-			}
-			bool OverPlayer = false;
-			if(Vault && Best >= 130)
-			{
-				vec2 End = S.m_Pos + Along * (S.m_Dir * 100) - S.m_Up;
-				const vec2 N = Contact(Collision(), End, R);
-				if(dot(N, S.m_Up) > 0.95f && !Collision()->IntersectLine(Player, Player + S.m_Up * (60 + R), nullptr, nullptr))
-				{
-					S.m_Target = End;
-					S.m_LandingNormal = N;
-					OverPlayer = true;
-				}
-			}
-			if(Best < 130 || OverPlayer)
-			{
+				const vec2 End = S.m_Pos + Along * (S.m_Dir * D);
+				vec2 Hit, N;
+				if(!Probe(Collision(), End + S.m_Up * 32, -S.m_Up, 96, Hit, N) ||
+					distance(Hit, Player) > std::max(250.f, Dist) || dot(N, S.m_Up) < 0.8f)
+					continue;
+				if(Idle)
+					S.m_Last = CSpider::LEAP;
+				S.m_Target = Hit + N * R;
+				S.m_LandingNormal = N;
 				S.m_Start = S.m_Pos;
-				S.m_Vel = S.m_Up * (OverPlayer ? 220.f : 84.f);
-				S.m_Duration = 0.18f + distance(S.m_Pos, S.m_Target) / 650;
+				S.m_Vel = S.m_Up * 130;
+				S.m_Duration = 0.18f + D / 650;
 				S.m_Mode = CSpider::JUMP;
 				S.m_Time = 0;
+				break;
 			}
 		}
 		if(Normal == vec2(0, 0) && S.m_Mode == CSpider::WALK)
 		{
-			S.m_Mode = CSpider::SILK;
+			S.m_Mode = CSpider::FALL;
 			S.m_Time = 0;
 		}
 	}
@@ -168,39 +292,74 @@ void CPlayers::StepSpider(vec2 Player)
 		{
 			const float T = std::min(1.f, S.m_Time / S.m_Duration);
 			S.m_Pos = mix(S.m_Start, S.m_Target, T) + S.m_Vel * (T * (1 - T));
-			const float Turn = std::remainder(angle(S.m_LandingNormal) - angle(S.m_Up), 2 * pi);
-			S.m_Up = direction(angle(S.m_Up) + Turn * std::min(1.f, STEP / std::max(STEP, S.m_Duration - S.m_Time)));
+			if(T >= 1)
+			{
+				S.m_Mode = CSpider::FALL;
+				S.m_Vel = -S.m_LandingNormal * 100;
+			}
+		}
+		else if(S.m_Mode == CSpider::HANG)
+		{
+			const float Drop = std::min(S.m_Rope, S.m_Time * 160);
+			S.m_Pos = S.m_Anchor + vec2(std::sin(S.m_Time * 3) * Drop * 0.09f, R + Drop);
+			S.m_Vel = vec2(0, 0);
+			if(!Idle || S.m_Time > S.m_Duration)
+			{
+				S.m_Mode = random_float() < 0.5f ? CSpider::FALL : CSpider::SILK;
+				S.m_Fallback = false;
+				S.m_Rope = R + Drop;
+				S.m_Time = 0;
+			}
 		}
 		else
 		{
-			if(S.m_Mode == CSpider::DROP)
-				S.m_Vel = vec2(0, 420);
-			else
+			if(S.m_Spec && S.m_Mode == CSpider::FALL)
 			{
-				// A damped spring towards the player, with a tangential swing in open air.
-				const vec2 Offset(65 * std::sin(S.m_Time * 4), Dist > 110 ? -38.f : 48.f);
-				S.m_Vel += ((ToPlayer + Offset) * 65 - S.m_Vel * 11) * STEP;
-				if(length(S.m_Vel) > 760)
-					S.m_Vel = normalize(S.m_Vel) * 760;
+				// Free view can be over empty space, with no tee to tether to.
+				const vec2 Orbit = direction(S.m_Time * 1.7f) * 80;
+				S.m_Vel += ((ToPlayer + Orbit) * 65 - S.m_Vel * 11) * STEP;
 			}
+			else
+				S.m_Vel.y += 680 * STEP;
+			if(S.m_Mode == CSpider::SILK)
+			{
+				if(S.m_Fallback)
+					S.m_Anchor = Player;
+				const vec2 Line = S.m_Anchor - S.m_Pos;
+				const vec2 Axis = normalize(Line);
+				const float Speed = Idle && !Chase ? 245.f : 720.f;
+				S.m_Rope = std::max(S.m_Fallback ? 55.f : R * 0.5f, S.m_Rope - Speed * STEP);
+				// A taut line limits radial separation without removing the swing.
+				const float Pull = std::min(Speed, (length(Line) - S.m_Rope) / STEP);
+				S.m_Vel += Axis * std::max(0.f, Pull - dot(S.m_Vel, Axis));
+				if(S.m_Time > 1.6f || (S.m_Fallback && S.m_Search <= 0))
+				{
+					S.m_Search = 0.3f;
+					if(!Cast(false))
+						S.m_Mode = CSpider::FALL;
+				}
+			}
+			if(length(S.m_Vel) > 780)
+				S.m_Vel = normalize(S.m_Vel) * 780;
 			S.m_Pos += S.m_Vel * STEP;
-			S.m_Up = direction(angle(S.m_Up) + std::remainder(-pi / 2 - angle(S.m_Up), 2 * pi) * 0.12f);
+			if(S.m_Mode == CSpider::FALL && S.m_Time > 0.24f && S.m_Search <= 0)
+			{
+				S.m_Search = 0.3f;
+				Cast(false);
+			}
 		}
 		Normal = Contact(Collision(), S.m_Pos, R);
 		if(Normal != vec2(0, 0))
 		{
-			if(S.m_Mode != CSpider::JUMP || dot(Normal, S.m_LandingNormal) < 0.9f)
-				S.m_Dir = dot(Tangent(Normal), ToPlayer) < 0 ? -1 : 1;
+			S.m_Dir = dot(Tangent(Normal), ToPlayer) < 0 ? -1 : 1;
 			S.m_Mode = CSpider::WALK;
 			S.m_Time = 0;
 			S.m_Cooldown = 0.4f;
+			if(Normal.y > 0.95f && Idle)
+				S.m_Decision = random_float(0.35f, 0.8f);
+			else if(S.m_Decision < 0)
+				S.m_Decision = random_float(0.25f, 0.55f);
 			S.m_Squash = 1;
-		}
-		else if((S.m_Mode == CSpider::DROP && (ToPlayer.y < -32 || S.m_Time > 0.55f)) ||
-			(S.m_Mode == CSpider::JUMP && S.m_Time >= S.m_Duration))
-		{
-			S.m_Mode = CSpider::SILK;
-			S.m_Time = 0;
 		}
 	}
 	if(Normal != vec2(0, 0))
@@ -213,7 +372,7 @@ void CPlayers::StepSpider(vec2 Player)
 		return;
 	}
 	const vec2 Side = Tangent(S.m_Up);
-	const float Advance = std::clamp(length(S.m_Vel) * STEP / (21 * K), 0.025f, 0.18f);
+	const float Advance = S.m_Rest > 0 ? 0.007f : std::clamp(length(S.m_Vel) * STEP / (21 * K), 0.025f, 0.18f);
 	S.m_Phase = std::fmod(S.m_Phase + Advance, 1.f);
 	for(int i = 0; i < 8; ++i)
 	{
@@ -231,7 +390,7 @@ void CPlayers::StepSpider(vec2 Player)
 			S.m_aFeet[i] = Foot;
 		}
 		const float T = std::min(1.f, Phase * 2);
-		S.m_aFeet[i] = mix(S.m_aLift[i], S.m_aGoal[i], T * T * (3 - 2 * T)) + S.m_Up * (18 * K * T * (1 - T));
+		S.m_aFeet[i] = mix(S.m_aLift[i], S.m_aGoal[i], T * T * (3 - 2 * T)) + S.m_Up * ((S.m_Rest > 0 ? 5 : 18) * K * T * (1 - T));
 	}
 	S.m_Planted = true;
 }
@@ -276,9 +435,9 @@ void CPlayers::DrawSpider(vec2 Player)
 			Quad(C, Edge(i), Edge(i + 2 * Step), Edge(i + Step), Tint);
 	};
 
-	if(S.m_Mode == CSpider::DROP || S.m_Mode == CSpider::SILK)
+	if(S.m_Mode == CSpider::HANG || S.m_Mode == CSpider::SILK)
 	{
-		const vec2 End = S.m_Mode == CSpider::DROP ? S.m_Anchor : Player;
+		const vec2 End = S.m_Anchor;
 		Taper(Center, End, 1.1f, 0.85f, ColorRGBA(0, 0, 0, 0.25f));
 		Taper(Center, End, 0.65f, 0.4f, Color(g_Config.m_TcSpiderSilk));
 	}

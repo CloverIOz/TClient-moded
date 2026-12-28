@@ -1265,6 +1265,8 @@ void CGameClient::OnMessage(int MsgId, CUnpacker *pUnpacker, int Conn, bool Dumm
 		// reset character prediction
 		if(!(m_GameWorld.m_WorldConfig.m_IsFNG && pMsg->m_Weapon == WEAPON_LASER))
 		{
+			if(pMsg->m_Victim == m_Snap.m_LocalClientId && !m_Snap.m_SpecInfo.m_Active)
+				m_Players.ResetSpider();
 			if(g_Config.m_TcMorphSpawn && pMsg->m_Victim == m_Snap.m_LocalClientId)
 				m_MorphVictim = pMsg->m_Victim;
 			m_CharOrder.GiveWeak(pMsg->m_Victim);
@@ -1310,6 +1312,8 @@ void CGameClient::OnMessage(int MsgId, CUnpacker *pUnpacker, int Conn, bool Dumm
 		{
 			if(m_Teams.Team(i) == pMsg->m_Team)
 			{
+				if(i == m_Snap.m_LocalClientId && !m_Snap.m_SpecInfo.m_Active)
+					m_Players.ResetSpider();
 				if(g_Config.m_TcMorphSpawn && i == m_Snap.m_LocalClientId)
 					m_MorphVictim = i;
 				if(CCharacter *pChar = m_GameWorld.GetCharacterById(i))

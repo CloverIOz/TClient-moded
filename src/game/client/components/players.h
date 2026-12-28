@@ -13,8 +13,13 @@ class CPlayers : public CComponent
 
 	struct CSpider
 	{
-		enum EMode { DROP, WALK, JUMP, SILK };
-		EMode m_Mode = DROP;
+		enum EMode { WALK, JUMP, SILK, HANG, FALL };
+		enum EAction { NONE, ROAM, CLIMB, DANGLE, LEAP, REST };
+		EAction m_Last = NONE;
+		vec2 m_Previous{}, m_Motion{};
+		float m_Idle = 0, m_Decision = 0, m_Rest = 0, m_Rope = 0, m_Search = 0;
+		bool m_Spec = false, m_Fallback = false;
+		EMode m_Mode = WALK;
 		vec2 m_Pos{}, m_Vel{}, m_Up{0, -1}, m_Start{}, m_Target{}, m_LandingNormal{}, m_Anchor{};
 		vec2 m_aFeet[8]{}, m_aLift[8]{}, m_aGoal[8]{};
 		float m_Time = 0, m_Phase = 0, m_Remainder = 0, m_Squash = 0, m_Cooldown = 0;
@@ -22,6 +27,7 @@ class CPlayers : public CComponent
 		int m_ClientId = -1;
 		bool m_Planted = false;
 	} m_Spider;
+	void PlaceSpider(vec2 Player);
 	void RenderSpider();
 	void StepSpider(vec2 Player);
 	void DrawSpider(vec2 Player);
@@ -87,6 +93,7 @@ public:
 	int Sizeof() const override { return sizeof(*this); }
 	void OnInit() override;
 	void OnReset() override;
+	void ResetSpider() { m_Spider.m_ClientId = -1; }
 	void StartMorphSpawn(vec2 Position);
 	void RenderMorphSpawn();
 	void OnRender() override;
