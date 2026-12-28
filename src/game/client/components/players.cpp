@@ -6,6 +6,7 @@
 #include <base/color.h>
 #include <base/dbg.h>
 #include <base/math.h>
+#include <base/time.h>
 
 #include <engine/client/enums.h>
 #include <engine/demo.h>
@@ -1293,6 +1294,85 @@ void CPlayers::OnRender()
 		RenderHookCollLine(ScreenRect, &pClientData->m_RenderPrev, &pClientData->m_RenderCur, RenderLastId);
 		RenderPlayer(ScreenRect, &pClientData->m_RenderPrev, &pClientData->m_RenderCur, &aRenderInfo[RenderLastId], RenderLastId);
 	}
+}
+
+void CPlayers::StartMorphSpawn(vec2 Position)
+{
+	m_MorphPosition = Position;
+	m_MorphStart = time_get();
+}
+
+void CPlayers::RenderMorphSpawn()
+{
+	if(!m_MorphStart)
+		return;
+	const float T = (time_get() - m_MorphStart) * 1000.0f / time_freq() / g_Config.m_TcMorphSpawnMs;
+	if(!g_Config.m_TcMorphSpawn || Client()->State() != IClient::STATE_ONLINE || T >= 1.0f)
+	{
+		m_MorphStart = 0;
+		return;
+	}
+
+	const vec2 Center = m_MorphPosition;
+	const ColorRGBA Accent = color_cast<ColorRGBA>(ColorHSLA(g_Config.m_TcMorphSpawnColor));
+	const float Crack = std::clamp((T - 0.08f) * 6.0f, 0.0f, 1.0f);
+	const float Burst = std::max(0.0f, (T - 0.25f) / 0.75f);
+	const float Travel = Burst * (2.0f - Burst);
+	const float Fade = 1.0f - Burst;
+	const float Shell = std::max(0.0f, 1.0f - Burst * 1.9f);
+	Graphics()->TextureClear();
+	Graphics()->QuadsBegin();
+	auto Disc = [&](vec2 Pos, float Radius, ColorRGBA Color, float Alpha) {
+		Graphics()->SetColor(Color.r, Color.g, Color.b, Alpha);
+		Graphics()->DrawCircle(Pos.x, Pos.y, Radius, 20);
+	};
+	const ColorRGBA White(1, 1, 1, 1);
+	Disc(Center, 31.0f + 24.0f * Travel, Accent, 0.18f * Fade * Fade);
+
+	// Two matching jagged edges. The shell is already full size on frame one.
+	if(Shell > 0.0f)
+	{
+		constexpr float aCrack[] = {0, 1, -2, 3, -1, 4, -4, 1, -3, 2, -1, 1, 0};
+		for(int Side : {-1, 1})
+		{
+			const vec2 Offset(Side * (1.6f * Crack + 38.0f * Travel), 48.0f * Burst * Burst - 14.0f * Travel);
+			const vec2 Axis = direction(Side * Travel * 1.4f);
+			auto Point = [&](int Row, bool Outer) {
+				const float V = (Row - 6) / 6.0f;
+				const float Radius = 22.0f * std::sqrt(1.0f - V * V) * (1.0f + 0.14f * V);
+				const float X = Outer ? Side * Radius : aCrack[Row] * Crack;
+				return Center + Offset + Axis * X + vec2(-Axis.y, Axis.x) * (V * 27.0f);
+			};
+			for(int i = 0; i < 12; ++i)
+			{
+				const float Light = 0.53f - i * 0.04f;
+				Graphics()->SetColor(Accent.r + (1 - Accent.r) * Light, Accent.g + (1 - Accent.g) * Light, Accent.b + (1 - Accent.b) * Light, Shell);
+				const IGraphics::CFreeformItem Strip(Point(i, Side < 0), Point(i, Side > 0), Point(i + 1, Side < 0), Point(i + 1, Side > 0));
+				Graphics()->QuadsDrawFreeform(&Strip, 1);
+			}
+			Disc(Center + Offset + vec2(Side * 10.0f, -10.0f), 3.2f, White, 0.8f * Shell);
+		}
+	}
+	if(Burst > 0.0f)
+	{
+		const float Flash = std::max(0.0f, 1.0f - Burst * 6.0f);
+		if(Flash > 0)
+			Disc(Center, 18.0f + 25.0f * (1 - Flash), White, Flash * 0.85f);
+		for(int i = 0; i < 16; ++i)
+		{
+			const vec2 Dir = direction(i * (pi / 8.0f) + 0.16f);
+			const vec2 Pos = Center + Dir * (16.0f + (34 + i * 13 % 31) * Travel) + vec2(0, 28 * Burst * Burst);
+			const vec2 Tangent(-Dir.y, Dir.x);
+			const vec2 Tip = Pos + Dir * (9 * Fade);
+			const vec2 Width = Tangent * (3 * Fade);
+			const IGraphics::CFreeformItem Shard(Pos - Width, Pos + Width, Tip, Tip);
+			const ColorRGBA Color = i % 3 == 0 ? White : Accent;
+			Graphics()->SetColor(Color.r, Color.g, Color.b, Fade * Fade);
+			Graphics()->QuadsDrawFreeform(&Shard, 1);
+		}
+	}
+	Graphics()->QuadsEnd();
+	Graphics()->SetColor(1, 1, 1, 1);
 }
 
 void CPlayers::CreateNinjaTeeRenderInfo()

@@ -11,6 +11,9 @@ class CPlayers : public CComponent
 {
 	friend class CGhost;
 
+	vec2 m_MorphPosition = vec2(0, 0);
+	int64_t m_MorphStart = 0;
+
 	void RenderHand6(const CTeeRenderInfo *pInfo, vec2 HandPos, float HandAngle, float Alpha);
 	void RenderHand7(const CTeeRenderInfo *pInfo, vec2 HandPos, float HandAngle, float Alpha);
 
@@ -56,6 +59,9 @@ public:
 
 	int Sizeof() const override { return sizeof(*this); }
 	void OnInit() override;
+	void OnReset() override { m_MorphStart = 0; }
+	void StartMorphSpawn(vec2 Position);
+	void RenderMorphSpawn();
 	void OnRender() override;
 
 	const std::shared_ptr<CManagedTeeRenderInfo> &NinjaTeeRenderInfo() const { return m_pNinjaTeeRenderInfo; }

@@ -219,81 +219,120 @@ void CMenus::RenderSettings(CUIRect MainView)
 	else if(IsModedPage(g_Config.m_UiSettingsPage))
 	{
 		GameClient()->m_MenuBackground.ChangePosition(CMenuBackground::POS_SETTINGS_LANGUAGE);
-		if(g_Config.m_UiSettingsPage == SETTINGS_MODED_OTHER)
+		const bool Visual = g_Config.m_UiSettingsPage == SETTINGS_MODED_VISUAL;
+		const bool Other = g_Config.m_UiSettingsPage == SETTINGS_MODED_OTHER;
+		enum { SPIN, DIAGONAL, MORPH, SKINS, NUM_GEARS };
+		static CButtonContainer s_aGear[NUM_GEARS];
+		static bool s_aOpen[NUM_GEARS] = {};
+		constexpr float Pitch = 21.0f;
+		constexpr float Padding = 10.0f;
+		constexpr float Title = 24.0f;
+		constexpr int Rows = CSkins::NUM_PLAYER_SKINS / 2;
+		const float BaseHeight = 2 * Padding + Title + (Visual ? 5 : 1) * Pitch;
+		const float SkinHeight = std::min(25.0f, (MainView.h - BaseHeight - 5 * Pitch) / Rows);
+		const float aFull[] = {Pitch, Pitch, 2 * Pitch, Pitch + Rows * SkinHeight};
+		float aHeight[NUM_GEARS] = {};
+		CUIRect Panel = MainView;
+		Panel.h = BaseHeight;
+		if(Visual)
 		{
-			MainView.HSplitTop(30.0f, &Button, &MainView);
-			Ui()->DoLabel(&Button, "Другое", 20.0f, TEXTALIGN_ML);
-			MainView.HSplitTop(20.0f, &Button, &MainView);
-			if(DoButton_CheckBox(&g_Config.m_TcSessionChat, "История чата за сессию (4096 сообщений)", g_Config.m_TcSessionChat, &Button))
-				g_Config.m_TcSessionChat ^= 1;
-			GameClient()->m_Tooltips.DoToolTip(&g_Config.m_TcSessionChat, &Button, "Откройте чат и крутите колесо вверх. При отключении останутся последние 64 сообщения. История очищается при новом подключении.", 270.0f);
-		}
-		else if(g_Config.m_UiSettingsPage == SETTINGS_MODED_VISUAL)
-		{
-			MainView.HSplitTop(30.0f, &Button, &MainView);
-			Ui()->DoLabel(&Button, "Визуал", 20.0f, TEXTALIGN_ML);
-			MainView.HSplitTop(5.0f, nullptr, &MainView);
-			MainView.HSplitTop(20.0f, &Button, &MainView);
-			if(DoButton_CheckBox(&g_Config.m_TcReverseLook, "Разворот взгляда на 180°", g_Config.m_TcReverseLook, &Button))
-				g_Config.m_TcReverseLook ^= 1;
-			GameClient()->m_Tooltips.DoToolTip(&g_Config.m_TcReverseLook, &Button, "Глаза смотрят назад. Для других игроков при стрельбе и хуке виден реальный прицел. SpinCrosshair имеет приоритет в сети.", 270.0f);
-			MainView.HSplitTop(5.0f, nullptr, &MainView);
-			MainView.HSplitTop(20.0f, &Button, &MainView);
-			if(DoButton_CheckBox(&g_Config.m_TcSpinCrosshair, "SpinCrosshair", g_Config.m_TcSpinCrosshair, &Button))
-				g_Config.m_TcSpinCrosshair ^= 1;
-			GameClient()->m_Tooltips.DoToolTip(&g_Config.m_TcSpinCrosshair, &Button, "Показывает вращение другим игрокам. Для непрерывного вращения нужен совместимый сервер.", 270.0f);
-
-			MainView.HSplitTop(5.0f, nullptr, &MainView);
-			MainView.HSplitTop(20.0f, &Button, &MainView);
-			Button.w = std::min(Button.w, 440.0f);
-			Ui()->DoScrollbarOption(&g_Config.m_TcSpinCrosshairSpeed, &g_Config.m_TcSpinCrosshairSpeed, &Button, "Скорость", 10, 600, &CUi::ms_LinearScrollbarScale, 0, " об/мин");
-			GameClient()->m_Tooltips.DoToolTip(&g_Config.m_TcSpinCrosshairSpeed, &Button, "Скорость вращения прицела в оборотах в минуту.", 230.0f);
-
-			MainView.HSplitTop(8.0f, nullptr, &MainView);
-			MainView.HSplitTop(18.0f, &Button, &MainView);
-			SLabelProperties Hint;
-			Hint.SetColor(ColorRGBA(1.0f, 1.0f, 1.0f, 0.75f));
-			const auto &Snap = GameClient()->m_Snap;
-			const char *pHint = "Непрерывное вращение при стрельбе и хуке требует сервера TClientModed.";
-			if(Client()->State() == IClient::STATE_ONLINE && in_range(Snap.m_LocalClientId, MAX_CLIENTS - 1))
+			for(int i = 0; i < NUM_GEARS; ++i)
 			{
-				pHint = Snap.m_apSpinCrosshairs[Snap.m_LocalClientId] ?
-					"Сервер поддерживает непрерывное вращение. Твой прицел не меняется." :
-					"Обычный сервер. При стрельбе и хуке передаётся реальное направление.";
+				const float Progress = g_Config.m_TcAnimations && g_Config.m_TcAnimSettings ?
+					Moded::Animate(&s_aGear[i], 3, s_aOpen[i], 160) : (s_aOpen[i] ? 1.0f : 0.0f);
+				aHeight[i] = aFull[i] * Progress;
+				Panel.h += aHeight[i];
 			}
-			Ui()->DoLabel(&Button, pHint, 13.0f, TEXTALIGN_ML, Hint);
+		}
+		Panel.Draw(ColorRGBA(0.55f, 0.7f, 0.95f, 0.24f), IGraphics::CORNER_ALL, 9.0f);
+		Panel.Margin(1.0f, &Panel);
+		Panel.Draw(ColorRGBA(0.025f, 0.043f, 0.09f, 0.96f), IGraphics::CORNER_ALL, 8.0f);
+		Panel.Margin(Padding - 1, &Panel);
+		Panel.HSplitTop(Title, &Button, &Panel);
+		Ui()->DoLabel(&Button, Visual ? "Визуал" : Other ? "Другое" : "Геймплей", 17.0f, TEXTALIGN_ML);
 
-			MainView.HSplitTop(8.0f, nullptr, &MainView);
-			MainView.HSplitTop(22.0f, &Button, &MainView);
-			CUIRect Gear;
-			Button.VSplitRight(26.0f, &Button, &Gear);
-			if(DoButton_CheckBox(&g_Config.m_TcAnonymousSkin, "Anonymous skin", g_Config.m_TcAnonymousSkin, &Button))
-				g_Config.m_TcAnonymousSkin ^= 1;
-			GameClient()->m_Tooltips.DoToolTip(&g_Config.m_TcAnonymousSkin, &Button, "Во время игры меняет скин основного игрока по таймеру. Ник и скин дамми остаются прежними.", 270.0f);
-			static bool s_ShowSkins = false;
-			static CButtonContainer s_Gear;
-			TextRender()->SetFontPreset(EFontPreset::ICON_FONT);
-			if(DoButton_Menu(&s_Gear, FontIcon::GEAR, s_ShowSkins, &Gear))
-				s_ShowSkins = !s_ShowSkins;
-			GameClient()->m_Tooltips.DoToolTip(&s_Gear, &Gear, "Открыть или закрыть список разрешённых скинов.", 240.0f);
-			TextRender()->SetFontPreset(EFontPreset::DEFAULT_FONT);
-			MainView.HSplitTop(5.0f, nullptr, &MainView);
-			MainView.HSplitTop(20.0f, &Button, &MainView);
-			Ui()->DoScrollbarOption(&g_Config.m_TcAnonymousInterval, &g_Config.m_TcAnonymousInterval, &Button, "Интервал смены", 10, 600, &CUi::ms_LinearScrollbarScale, 0, " с");
-			GameClient()->m_Tooltips.DoToolTip(&g_Config.m_TcAnonymousInterval, &Button, "Минимальная пауза между сменами. Выберите хотя бы два скина для чередования.", 270.0f);
-			if(s_ShowSkins)
+		auto Row = [&](CUIRect &Area) {
+			CUIRect Line;
+			Area.HSplitTop(Pitch, &Line, &Area);
+			Line.HMargin(1.5f, &Line);
+			return Line;
+		};
+		auto Toggle = [&](int &Value, const char *pLabel, const char *pHint, int Gear = -1) {
+			CUIRect Line = Row(Panel);
+			if(Gear >= 0)
 			{
+				CUIRect Icon;
+				Line.VSplitRight(24.0f, &Line, &Icon);
+				Line.VSplitRight(4.0f, &Line, nullptr);
+				TextRender()->SetFontPreset(EFontPreset::ICON_FONT);
+				if(DoButton_Menu(&s_aGear[Gear], FontIcon::GEAR, s_aOpen[Gear], &Icon))
+					s_aOpen[Gear] = !s_aOpen[Gear];
+				TextRender()->SetFontPreset(EFontPreset::DEFAULT_FONT);
+				GameClient()->m_Tooltips.DoToolTip(&s_aGear[Gear], &Icon, s_aOpen[Gear] ? "Свернуть настройки" : "Открыть настройки");
+			}
+			const bool Changed = DoButton_CheckBox(&Value, pLabel, Value, &Line);
+			if(Changed)
+				Value ^= 1;
+			GameClient()->m_Tooltips.DoToolTip(&Value, &Line, pHint, 270.0f);
+			return Changed && Value;
+		};
+		auto Details = [&](int Gear, auto Render) {
+			if(aHeight[Gear] < 0.01f)
+				return;
+			CUIRect Area;
+			Panel.HSplitTop(aHeight[Gear], &Area, &Panel);
+			Area.VSplitLeft(21.0f, nullptr, &Area);
+			Ui()->ClipEnable(&Area);
+			Area.h = aFull[Gear];
+			Render(Area);
+			Ui()->ClipDisable();
+		};
+		auto Slider = [&](CUIRect &Area, int &Value, const char *pLabel, int Min, int Max, const char *pUnit, const char *pHint) {
+			CUIRect Line = Row(Area);
+			Ui()->DoScrollbarOption(&Value, &Value, &Line, pLabel, Min, Max, &CUi::ms_LinearScrollbarScale, 0, pUnit);
+			GameClient()->m_Tooltips.DoToolTip(&Value, &Line, pHint, 260.0f);
+		};
+
+		if(Other)
+			Toggle(g_Config.m_TcSessionChat, "История чата за сессию (4096 сообщений)", "Откройте чат и прокручивайте колесом вверх. При отключении останутся 64 сообщения. История очищается при новом подключении.");
+		else if(!Visual)
+			Ui()->DoLabel(&Panel, "Вар и тим доступны по клику на игрока в таблице счёта.", 13.0f, TEXTALIGN_ML);
+		else
+		{
+			Toggle(g_Config.m_TcReverseLook, "Разворот взгляда на 180°", "Глаза смотрят назад. В сети вращение имеет приоритет. При стрельбе и хуке передаётся реальный прицел.");
+			if(Toggle(g_Config.m_TcSpinCrosshair, "SpinCrosshair", "Плавно вращает прицел для других игроков. Непрерывное вращение при стрельбе и хуке требует совместимого сервера.", SPIN))
+				g_Config.m_TcDiagonalAim = 0;
+			Details(SPIN, [&](CUIRect Area) {
+				Slider(Area, g_Config.m_TcSpinCrosshairSpeed, "Скорость", 10, 600, " об/мин", "Число полных оборотов за минуту.");
+			});
+			if(Toggle(g_Config.m_TcDiagonalAim, "Вращение прицела на 45°", "Чередует четыре диагонали для других игроков. При выстреле и хуке передаётся реальное направление. Отключает плавный спин.", DIAGONAL))
+				g_Config.m_TcSpinCrosshair = 0;
+			Details(DIAGONAL, [&](CUIRect Area) {
+				Slider(Area, g_Config.m_TcDiagonalMs, "Шаг", 80, 500, " мс", "Сколько времени удерживать каждую диагональ.");
+			});
+			Toggle(g_Config.m_TcMorphSpawn, "Morph Spawn", "Оболочка раскалывается в точке появления и остаётся там, когда вы уходите. Эффект виден только вам.", MORPH);
+			Details(MORPH, [&](CUIRect Area) {
+				Slider(Area, g_Config.m_TcMorphSpawnMs, "Длительность", 350, 700, " мс", "Время от появления оболочки до исчезновения осколков.");
+				CUIRect Line = Row(Area), Color;
+				Line.VSplitRight(54.0f, &Line, &Color);
+				Ui()->DoLabel(&Line, "Цвет оболочки и осколков", 13.0f, TEXTALIGN_ML);
+				DoButton_ColorPicker(&Color, &g_Config.m_TcMorphSpawnColor, false);
+				GameClient()->m_Tooltips.DoToolTip(&g_Config.m_TcMorphSpawnColor, &Color, "Выбрать цвет акцента Morph Spawn");
+			});
+			Toggle(g_Config.m_TcAnonymousSkin, "Anonymous skin", "Во время игры меняет ванильный скин основного игрока по таймеру. Ник и дамми остаются прежними.", SKINS);
+			Details(SKINS, [&](CUIRect Area) {
+				Slider(Area, g_Config.m_TcAnonymousInterval, "Интервал смены", 10, 600, " с", "Минимальная пауза между сменами. Выберите два или больше скинов для чередования.");
 				static int s_aSkinIds[CSkins::NUM_PLAYER_SKINS];
 				CUIRect aColumns[2];
-				MainView.VSplitMid(&aColumns[0], &aColumns[1], 12.0f);
-				const float Height = std::min(32.0f, MainView.h / 8);
+				Area.VSplitMid(&aColumns[0], &aColumns[1], 12.0f);
+				const float Height = SkinHeight;
 				for(int i = 0; i < CSkins::NUM_PLAYER_SKINS; ++i)
 				{
-					CUIRect &Column = aColumns[i / 8];
-					CUIRect Row, Preview, Name, Check;
-					Column.HSplitTop(Height, &Row, &Column);
-					Row.Margin(1.0f, &Row);
-					Row.VSplitLeft(Height * 1.4f, &Preview, &Name);
+					CUIRect &Column = aColumns[i / Rows];
+					CUIRect Cell, Preview, Name, Check;
+					Column.HSplitTop(Height, &Cell, &Column);
+					Cell.Margin(1.0f, &Cell);
+					Cell.VSplitLeft(Height * 1.4f, &Preview, &Name);
 					Name.VSplitRight(18.0f, &Name, &Check);
 					Check.HMargin(std::max(0.0f, (Check.h - 18.0f) / 2), &Check);
 					const char *pName = CSkins::VanillaPlayerSkin(i);
@@ -310,7 +349,7 @@ void CMenus::RenderSettings(CUIRect MainView)
 					if(DoButton_CheckBox(&s_aSkinIds[i], "", (g_Config.m_TcAnonymousMask & Bit) != 0, &Check) && g_Config.m_TcAnonymousMask != Bit)
 						g_Config.m_TcAnonymousMask ^= Bit;
 				}
-			}
+			});
 		}
 	}
 	else if(g_Config.m_UiSettingsPage == SETTINGS_PROFILES) // TClient

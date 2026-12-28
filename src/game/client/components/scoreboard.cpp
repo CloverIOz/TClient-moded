@@ -449,7 +449,7 @@ void CScoreboard::RenderSpectators(CUIRect Spectators)
 				m_ScoreboardPopupContext.m_IsSpectating = true;
 
 				Ui()->DoPopupMenu(&m_ScoreboardPopupContext, Ui()->MouseX(), Ui()->MouseY(), 110.0f,
-					m_ScoreboardPopupContext.m_IsLocal ? 30.0f : 60.0f, &m_ScoreboardPopupContext, CScoreboardPopupContext::Render);
+					m_ScoreboardPopupContext.m_IsLocal ? 30.0f : 79.0f, &m_ScoreboardPopupContext, CScoreboardPopupContext::Render);
 			}
 
 			if(Ui()->HotItem() == &m_aPlayers[pInfo->m_ClientId].m_PlayerButtonId ||
@@ -723,7 +723,7 @@ void CScoreboard::RenderScoreboard(CUIRect Scoreboard, int Team, int CountStart,
 					m_ScoreboardPopupContext.m_IsSpectating = false;
 
 					Ui()->DoPopupMenu(&m_ScoreboardPopupContext, Ui()->MouseX(), Ui()->MouseY(), 110.0f,
-						m_ScoreboardPopupContext.m_IsLocal ? 58.5f : 87.5f, &m_ScoreboardPopupContext, CScoreboardPopupContext::Render);
+						m_ScoreboardPopupContext.m_IsLocal ? 58.5f : 106.5f, &m_ScoreboardPopupContext, CScoreboardPopupContext::Render);
 				}
 
 				if(Ui()->HotItem() == &Player.m_PlayerButtonId ||
@@ -1292,6 +1292,44 @@ CUi::EPopupMenuFunctionResult CScoreboard::CScoreboardPopupContext::Render(void 
 			Client.m_EmoticonIgnore ^= 1;
 		}
 		pScoreboard->GameClient()->m_Tooltips.DoToolTip(&pPopupContext->m_EmoticonAction, &Action, Client.m_EmoticonIgnore ? Localize("Unmute emoticons") : Localize("Mute emoticons"));
+
+		// Match the built-in enemy/team slots even when the user renamed them.
+		auto &Wars = pScoreboard->GameClient()->m_WarList;
+		if(Wars.m_WarTypes.size() >= 3)
+		{
+			View.HSplitTop(ItemSpacing, nullptr, &View);
+			View.HSplitTop(17.0f, &Container, &View);
+			CUIRect aButtons[2];
+			Container.VSplitMid(&aButtons[0], &aButtons[1], ItemSpacing);
+			bool aDirect[2], aClan[2];
+			for(int i = 0; i < 2; ++i)
+			{
+				const char *pType = Wars.m_WarTypes[i + 1]->m_aWarName;
+				aDirect[i] = Wars.FindWarEntry(Client.m_aName, "", pType) != nullptr;
+				aClan[i] = Client.m_aClan[0] && Wars.FindWarEntry("", Client.m_aClan, pType) != nullptr;
+			}
+			for(int i = 0; i < 2; ++i)
+			{
+				auto *pId = &pPopupContext->m_aWarActions[i];
+				const bool Remove = aDirect[i];
+				const bool Enabled = Remove || (!aDirect[1 - i] && !aClan[0] && !aClan[1]);
+				const char *pLabel = i == 0 ? (Remove ? "Анвар" : "Вар") : (Remove ? "Антим" : "Тим");
+				ColorRGBA Color = i == 0 ? ColorRGBA(0.85f, 0.22f, 0.26f, 0.75f) : ColorRGBA(0.12f, 0.65f, 0.42f, 0.75f);
+				Color.a *= Enabled ? pUi->ButtonColorMul(pId) : 0.22f;
+				if(pUi->DoButton_PopupMenu(pId, pLabel, &aButtons[i], 10.0f, TEXTALIGN_MC, 0.0f, false, Enabled, Color) && Enabled)
+				{
+					if(Remove)
+						Wars.RemoveWarEntryInGame(i + 1, Client.m_aName, false);
+					else
+						Wars.AddWarEntryInGame(i + 1, Client.m_aName, "", false);
+					Wars.UpdateWarPlayers();
+					return CUi::POPUP_CLOSE_CURRENT;
+				}
+				const char *pTip = !Enabled ? (aClan[0] || aClan[1] ? "Статус задан клану в списке TClient" : "Сначала снимите другой статус") :
+					i == 0 ? (Remove ? "Убрать из врагов" : "Добавить во враги") : (Remove ? "Убрать из тимейтов" : "Добавить в тимейты");
+				pScoreboard->GameClient()->m_Tooltips.DoToolTip(pId, &aButtons[i], pTip);
+			}
+		}
 	}
 
 	const float ButtonSize = 17.5f;

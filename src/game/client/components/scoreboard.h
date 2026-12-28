@@ -52,6 +52,7 @@ class CScoreboard : public CComponent
 	public:
 		CScoreboard *m_pScoreboard = nullptr;
 		CButtonContainer m_FriendAction;
+		CButtonContainer m_aWarActions[2];
 		CButtonContainer m_MuteAction;
 		CButtonContainer m_EmoticonAction;
 

@@ -42,6 +42,8 @@ void CControls::OnReset()
 
 	m_LastSendTime = 0;
 	m_SpinAngle = 0.0f;
+	for(auto &Start : m_aDiagonalStart)
+		Start = 0;
 }
 
 void CControls::ResetInput(int Dummy)
@@ -466,9 +468,13 @@ int CControls::SnapInput(int *pData)
 	auto &LastInput = m_aLastData[g_Config.m_ClDummy];
 	// Compatible servers handle the effect separately, so all input stays unmodified.
 	const auto &Snap = GameClient()->m_Snap;
-	const bool Spin = g_Config.m_TcSpinCrosshair && (Input.m_PlayerFlags & PLAYERFLAG_PLAYING) &&
-		Snap.m_pLocalCharacter && !Snap.m_SpecInfo.m_Active && in_range(Snap.m_LocalClientId, MAX_CLIENTS - 1) &&
-		!Snap.m_apSpinCrosshairs[Snap.m_LocalClientId];
+	const bool CanRotate = (Input.m_PlayerFlags & PLAYERFLAG_PLAYING) && Snap.m_pLocalCharacter &&
+		!Snap.m_SpecInfo.m_Active && in_range(Snap.m_LocalClientId, MAX_CLIENTS - 1);
+	const bool Diagonal = CanRotate && g_Config.m_TcDiagonalAim;
+	const bool Spin = CanRotate && !Diagonal && g_Config.m_TcSpinCrosshair && !Snap.m_apSpinCrosshairs[Snap.m_LocalClientId];
+	int64_t &Start = m_aDiagonalStart[g_Config.m_ClDummy];
+	if(!Diagonal)
+		Start = 0;
 	// A press and release can both occur between two input snapshots.
 	const bool UsingWeapon = (Input.m_Fire & 1) || Input.m_Fire != LastInput.m_Fire || Input.m_Hook;
 	LastInput = Input;
@@ -480,14 +486,25 @@ int CControls::SnapInput(int *pData)
 	CNetObj_PlayerInput Outgoing = Input;
 	// DDNet shares the target vector between eyes, weapons and hook.
 	// Do not override SpinCrosshair or the aim on either edge of a shot.
-	if(g_Config.m_TcReverseLook && !g_Config.m_TcSpinCrosshair && !UsingWeapon &&
+	if(g_Config.m_TcReverseLook && !Diagonal && !g_Config.m_TcSpinCrosshair && !UsingWeapon &&
 		(Input.m_PlayerFlags & PLAYERFLAG_PLAYING) && Snap.m_pLocalCharacter && !Snap.m_SpecInfo.m_Active)
 	{
 		Outgoing.m_TargetX = -Input.m_TargetX;
 		Outgoing.m_TargetY = -Input.m_TargetY;
 	}
 	const int64_t Now = time_get();
-	if(Spin)
+	if(Diagonal && !UsingWeapon)
+	{
+		// Positive Y points down. Use normal input cadence even when stationary.
+		static constexpr int s_aX[] = {-212, 212, 212, -212};
+		static constexpr int s_aY[] = {-212, 212, -212, 212};
+		if(!Start)
+			Start = Now;
+		const int Step = ((Now - Start) / (time_freq() * g_Config.m_TcDiagonalMs / 1000)) % 4;
+		Outgoing.m_TargetX = s_aX[Step];
+		Outgoing.m_TargetY = s_aY[Step];
+	}
+	else if(Spin)
 	{
 		const float Seconds = m_LastSendTime ? static_cast<float>(Now - m_LastSendTime) / time_freq() : 0.0f;
 		m_SpinAngle = std::fmod(m_SpinAngle + Seconds * g_Config.m_TcSpinCrosshairSpeed * (2.0f * pi / 60.0f), 2.0f * pi);

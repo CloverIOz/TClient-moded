@@ -82,6 +82,7 @@ private:
 	};
 	void ApplyInputDebounce(int Dummy, CNetObj_PlayerInput &Input) const;
 
+	int64_t m_aDiagonalStart[NUM_DUMMIES] = {};
 	float m_SpinAngle = 0.0f;
 
 	static void ConKeyInputState(IConsole::IResult *pResult, void *pUserData);

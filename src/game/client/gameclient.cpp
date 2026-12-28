@@ -652,6 +652,7 @@ void CGameClient::OnConnected()
 
 void CGameClient::OnReset()
 {
+	m_MorphVictim = -1;
 	m_ReceivedPreInput = false;
 	m_MeowInput = {};
 	m_SnowInput = {};
@@ -864,6 +865,9 @@ void CGameClient::OnRender()
 		if(pComponent == &m_Hud)
 			Moded::DrawLimit(*this);
 		pComponent->OnRender();
+		// Keep the shell visible above death particles on an immediate reset.
+		if(pComponent == &m_Particles.m_RenderGeneral)
+			m_Players.RenderMorphSpawn();
 	}
 
 	// clear all events/input for this frame
@@ -1261,6 +1265,8 @@ void CGameClient::OnMessage(int MsgId, CUnpacker *pUnpacker, int Conn, bool Dumm
 		// reset character prediction
 		if(!(m_GameWorld.m_WorldConfig.m_IsFNG && pMsg->m_Weapon == WEAPON_LASER))
 		{
+			if(g_Config.m_TcMorphSpawn && pMsg->m_Victim == m_Snap.m_LocalClientId)
+				m_MorphVictim = pMsg->m_Victim;
 			m_CharOrder.GiveWeak(pMsg->m_Victim);
 			if(CCharacter *pChar = m_GameWorld.GetCharacterById(pMsg->m_Victim))
 				pChar->ResetPrediction();
@@ -1304,6 +1310,8 @@ void CGameClient::OnMessage(int MsgId, CUnpacker *pUnpacker, int Conn, bool Dumm
 		{
 			if(m_Teams.Team(i) == pMsg->m_Team)
 			{
+				if(g_Config.m_TcMorphSpawn && i == m_Snap.m_LocalClientId)
+					m_MorphVictim = i;
 				if(CCharacter *pChar = m_GameWorld.GetCharacterById(i))
 				{
 					pChar->ResetPrediction();
@@ -1559,7 +1567,7 @@ void CGameClient::ProcessEvents()
 			const CNetEvent_Finish *pEvent = (const CNetEvent_Finish *)Item.m_pData;
 			m_Effects.Confetti(vec2(pEvent->m_X, pEvent->m_Y), Alpha);
 		}
-		else if(Item.m_Type == NETEVENTTYPE_SPAWN)
+		else if(Item.m_Type == NETEVENTTYPE_SPAWN && !g_Config.m_TcMorphSpawn)
 		{
 			const CNetEvent_Spawn *pEvent = (const CNetEvent_Spawn *)Item.m_pData;
 			m_Effects.PlayerSpawn(vec2(pEvent->m_X, pEvent->m_Y), Alpha, Volume);
@@ -1846,6 +1854,8 @@ void CGameClient::OnNewSnapshot(bool DummySwapped)
 		Client.m_SpecCharPresent = false;
 	}
 
+	// Resolve spawn events after identifying the local tee. Events have no player ID.
+	std::vector<vec2> vSpawns;
 	// go through all the items in the snapshot and gather the info we want
 	{
 		m_Snap.m_aTeamSize[TEAM_RED] = m_Snap.m_aTeamSize[TEAM_BLUE] = 0;
@@ -1855,7 +1865,12 @@ void CGameClient::OnNewSnapshot(bool DummySwapped)
 		{
 			const IClient::CSnapItem Item = Client()->SnapGetItem(IClient::SNAP_CURRENT, i);
 
-			if(Item.m_Type == NETOBJTYPE_CLIENTINFO)
+			if(Item.m_Type == NETEVENTTYPE_SPAWN && g_Config.m_TcMorphSpawn && !m_SuppressEvents)
+			{
+				const auto *pSpawn = static_cast<const CNetEvent_Spawn *>(Item.m_pData);
+				vSpawns.emplace_back(pSpawn->m_X, pSpawn->m_Y);
+			}
+			else if(Item.m_Type == NETOBJTYPE_CLIENTINFO)
 			{
 				const CNetObj_ClientInfo *pInfo = (const CNetObj_ClientInfo *)Item.m_pData;
 				int ClientId = Item.m_Id;
@@ -2213,12 +2228,48 @@ void CGameClient::OnNewSnapshot(bool DummySwapped)
 		Client.UpdateSkinInfo();
 	}
 
+	if(DummySwapped || !g_Config.m_TcMorphSpawn || m_Snap.m_SpecInfo.m_Active)
+		m_MorphVictim = -1;
+
 	// setup local pointers
 	if(m_Snap.m_LocalClientId >= 0)
 	{
+		const bool FirstLocal = m_aLocalIds[g_Config.m_ClDummy] < 0;
 		m_aLocalIds[g_Config.m_ClDummy] = m_Snap.m_LocalClientId;
 
 		CSnapState::CCharacterInfo *pChr = &m_Snap.m_aCharacters[m_Snap.m_LocalClientId];
+		// A fast reset can skip the snapshot without a character. A kill alone
+		// is insufficient: wait for a corresponding spawn near our new position.
+		if(g_Config.m_TcMorphSpawn && !DummySwapped && !m_SuppressEvents && !m_Snap.m_SpecInfo.m_Active &&
+			Client()->State() == IClient::STATE_ONLINE && (FirstLocal || m_MorphVictim == m_Snap.m_LocalClientId || !pChr->m_Active) &&
+			Client()->SnapFindItem(IClient::SNAP_CURRENT, NETOBJTYPE_CHARACTER, m_Snap.m_LocalClientId))
+		{
+			const vec2 Origin(pChr->m_Cur.m_X, pChr->m_Cur.m_Y);
+			auto Closest = vSpawns.end();
+			float Best = 32.0f;
+			for(auto It = vSpawns.begin(); It != vSpawns.end(); ++It)
+			{
+				const float Distance = distance(Origin, *It);
+				if(Distance < Best)
+				{
+					Best = Distance;
+					Closest = It;
+				}
+			}
+			if(Closest != vSpawns.end())
+			{
+				m_Players.StartMorphSpawn(*Closest);
+				if(g_Config.m_SndGame)
+					m_Sounds.PlayAt(CSounds::CHN_WORLD, SOUND_PLAYER_SPAWN, 1.0f, *Closest);
+				vSpawns.erase(Closest);
+				m_MorphVictim = -1;
+			}
+			else if(FirstLocal || !pChr->m_Active)
+			{
+				m_Players.StartMorphSpawn(Origin);
+				m_MorphVictim = -1;
+			}
+		}
 		if(pChr->m_Active)
 		{
 			if(!m_Snap.m_SpecInfo.m_Active)
@@ -2234,6 +2285,8 @@ void CGameClient::OnNewSnapshot(bool DummySwapped)
 			m_Controls.OnPlayerDeath();
 		}
 	}
+	for(const vec2 &Position : vSpawns)
+		m_Effects.PlayerSpawn(Position, 1.0f, 1.0f);
 	if(Client()->State() == IClient::STATE_DEMOPLAYBACK)
 	{
 		if(m_Snap.m_LocalClientId == -1 && m_DemoSpecId == SPEC_FOLLOW)
@@ -2387,7 +2440,7 @@ void CGameClient::OnNewSnapshot(bool DummySwapped)
 		{
 			if(i == IClient::CONN_DUMMY && !Client()->DummyConnected())
 				continue;
-			const int Speed = g_Config.m_TcSpinCrosshair && i == g_Config.m_ClDummy ? g_Config.m_TcSpinCrosshairSpeed : 0;
+			const int Speed = g_Config.m_TcSpinCrosshair && !g_Config.m_TcDiagonalAim && i == g_Config.m_ClDummy ? g_Config.m_TcSpinCrosshairSpeed : 0;
 			if(m_aSentSpinSpeed[i] == Speed)
 				continue;
 			CNetMsg_Cl_SpinCrosshair Msg;
