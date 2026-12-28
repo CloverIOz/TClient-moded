@@ -3,6 +3,8 @@
 
 #include "players.h"
 
+#include <array>
+
 #include <base/color.h>
 #include <base/dbg.h>
 #include <base/math.h>
@@ -614,6 +616,8 @@ void CPlayers::RenderPlayer(
 	Player = *pPlayerChar;
 
 	const bool Local = GameClient()->m_Snap.m_LocalClientId == ClientId;
+	if(Local && m_HideLocalTee)
+		return;
 	const bool OtherTeam = GameClient()->IsOtherTeam(ClientId);
 	const bool Spec = GameClient()->m_Snap.m_SpecInfo.m_Active;
 	const bool FrozenSwappingHide = ClientId >= 0 && GameClient()->m_aClients[ClientId].m_FreezeEnd > 0 && g_Config.m_TcHideFrozenGhosts && g_Config.m_TcSwapGhosts;
@@ -1229,6 +1233,8 @@ void CPlayers::OnRender()
 	constexpr float PlayerBorderBuffer = 100.0f;
 	ScreenRect.Expand(PlayerBorderBuffer);
 
+	UpdateMorphSpawn();
+
 	// render everyone else's hook, then our own
 	const int LocalClientId = GameClient()->m_Snap.m_LocalClientId;
 	for(int ClientId = 0; ClientId < MAX_CLIENTS; ClientId++)
@@ -1296,83 +1302,203 @@ void CPlayers::OnRender()
 	}
 }
 
+namespace
+{
+constexpr float MORPH_OPEN = 0.24f;
+constexpr float MORPH_CRACK = 0.43f;
+constexpr float MORPH_BURST = 0.55f;
+constexpr float MORPH_SCATTER = 0.71f;
+constexpr float MORPH_FADE = 0.85f;
+
+float MorphEase(float T, float Begin, float End)
+{
+	const float U = std::clamp((T - Begin) / (End - Begin), 0.0f, 1.0f);
+	return U * U * (3.0f - 2.0f * U);
+}
+}
+
+void CPlayers::OnReset()
+{
+	for(auto &Morph : m_aMorphs)
+		Morph = {};
+	m_HideLocalTee = false;
+}
+
 void CPlayers::StartMorphSpawn(vec2 Position)
 {
-	m_MorphPosition = Position;
-	m_MorphStart = time_get();
+	auto *pNext = &m_aMorphs[0];
+	for(auto &Morph : m_aMorphs)
+	{
+		Morph.m_Exited = true;
+		if(Morph.m_Start < pNext->m_Start)
+			pNext = &Morph;
+	}
+	*pNext = {Position, time_get(), g_Config.m_TcMorphSpawnMs, GameClient()->m_Snap.m_LocalClientId, 0.0f, false};
+}
+
+void CPlayers::UpdateMorphSpawn()
+{
+	m_HideLocalTee = false;
+	const auto &Snap = GameClient()->m_Snap;
+	for(auto &Morph : m_aMorphs)
+	{
+		if(!Morph.m_Start)
+			continue;
+		Morph.m_Progress = (time_get() - Morph.m_Start) * 1000.0f / time_freq() / Morph.m_DurationMs;
+		if(!g_Config.m_TcMorphSpawn || Client()->State() != IClient::STATE_ONLINE || Morph.m_Progress >= 1.0f)
+		{
+			Morph.m_Start = 0;
+			continue;
+		}
+
+		// Only the draw order changes on exit. Never attach the shell to the tee
+		// or hide the tee again if it moves back across the original spawn.
+		if(Snap.m_SpecInfo.m_Active || Snap.m_LocalClientId != Morph.m_ClientId ||
+			(Snap.m_pLocalCharacter && distance(GameClient()->m_aClients[Morph.m_ClientId].m_RenderPos, Morph.m_Position) > 16.0f))
+			Morph.m_Exited = true;
+		if(Morph.m_Exited)
+			DrawMorphSpawn(Morph);
+		else if(Morph.m_Progress < MORPH_CRACK)
+			m_HideLocalTee = true;
+	}
 }
 
 void CPlayers::RenderMorphSpawn()
 {
-	if(!m_MorphStart)
-		return;
-	const float T = (time_get() - m_MorphStart) * 1000.0f / time_freq() / g_Config.m_TcMorphSpawnMs;
-	if(!g_Config.m_TcMorphSpawn || Client()->State() != IClient::STATE_ONLINE || T >= 1.0f)
-	{
-		m_MorphStart = 0;
-		return;
-	}
+	// The occupied shell goes above the death particles. Vacated shells were
+	// already drawn in world space before the player and hook pass.
+	for(const auto &Morph : m_aMorphs)
+		if(Morph.m_Start && !Morph.m_Exited)
+			DrawMorphSpawn(Morph);
+}
 
-	const vec2 Center = m_MorphPosition;
-	const ColorRGBA Accent = color_cast<ColorRGBA>(ColorHSLA(g_Config.m_TcMorphSpawnColor));
-	const float Crack = std::clamp((T - 0.08f) * 6.0f, 0.0f, 1.0f);
-	const float Burst = std::max(0.0f, (T - 0.25f) / 0.75f);
-	const float Travel = Burst * (2.0f - Burst);
-	const float Fade = 1.0f - Burst;
-	const float Shell = std::max(0.0f, 1.0f - Burst * 1.9f);
+void CPlayers::DrawMorphSpawn(const CMorphSpawn &Morph)
+{
+	const float T = Morph.m_Progress;
+	const vec2 Center = Morph.m_Position + vec2(0, -9);
+	const ColorRGBA Shell = color_cast<ColorRGBA>(ColorHSLA(g_Config.m_TcMorphSpawnColor));
+	const ColorRGBA Ink(0.015f, 0.02f, 0.14f, 1);
+	const ColorRGBA White(1, 1, 1, 1);
+	const ColorRGBA Green(0.08f, 0.93f, 0.16f, 1);
+	const ColorRGBA Stem(0.01f, 0.24f, 0.06f, 1);
+	const float Open = MorphEase(T, MORPH_OPEN, MORPH_CRACK);
+	const float Break = MorphEase(T, MORPH_CRACK, MORPH_BURST);
+	const float Scatter = MorphEase(T, MORPH_BURST, MORPH_FADE);
+	const float Fade = 1.0f - MorphEase(T, MORPH_FADE, 1.0f);
+
 	Graphics()->TextureClear();
 	Graphics()->QuadsBegin();
-	auto Disc = [&](vec2 Pos, float Radius, ColorRGBA Color, float Alpha) {
-		Graphics()->SetColor(Color.r, Color.g, Color.b, Alpha);
-		Graphics()->DrawCircle(Pos.x, Pos.y, Radius, 20);
+	auto Quad = [&](vec2 A, vec2 B, vec2 C, vec2 D, ColorRGBA Color) {
+		Graphics()->SetColor(Color);
+		const IGraphics::CFreeformItem Item(Center + A, Center + B, Center + C, Center + D);
+		Graphics()->QuadsDrawFreeform(&Item, 1);
 	};
-	const ColorRGBA White(1, 1, 1, 1);
-	Disc(Center, 31.0f + 24.0f * Travel, Accent, 0.18f * Fade * Fade);
+	static const auto s_aCircle = [] {
+		std::array<vec2, 21> aPoints;
+		for(int i = 0; i <= 20; ++i)
+			aPoints[i] = direction(i * pi / 10.0f);
+		return aPoints;
+	}();
+	auto Oval = [&](vec2 Pos, vec2 Size, ColorRGBA Color, float Tilt = 0.0f) {
+		auto Edge = [&](int I) {
+			const vec2 P = s_aCircle[I];
+			return Pos + vec2(P.x * Size.x + P.y * Tilt, P.y * Size.y);
+		};
+		for(int i = 0; i < 20; i += 2)
+			Quad(Pos, Edge(i), Edge(i + 2), Edge(i + 1), Color);
+	};
+	auto Spike = [&](vec2 Base, vec2 Tip, vec2 Width, ColorRGBA Color) {
+		Quad(Base - Width, Base + Width, Tip, Tip, Color);
+	};
 
-	// Two matching jagged edges. The shell is already full size on frame one.
-	if(Shell > 0.0f)
+	// 1–2. A solid, tapered egg with a lacquer highlight and a scalloped opening.
+	if(T < MORPH_BURST)
 	{
-		constexpr float aCrack[] = {0, 1, -2, 3, -1, 4, -4, 1, -3, 2, -1, 1, 0};
-		for(int Side : {-1, 1})
+		const float W = 34.0f + 2.0f * Open + 5.0f * Break;
+		auto Edge = [&](int I, float Inset) {
+			const vec2 P = direction(I * pi / 16.0f);
+			return vec2(P.x * (W - Inset) * (1.0f + 0.14f * P.y), P.y * (41.0f - Inset));
+		};
+		for(int i = 0; i < 32; ++i)
 		{
-			const vec2 Offset(Side * (1.6f * Crack + 38.0f * Travel), 48.0f * Burst * Burst - 14.0f * Travel);
-			const vec2 Axis = direction(Side * Travel * 1.4f);
-			auto Point = [&](int Row, bool Outer) {
-				const float V = (Row - 6) / 6.0f;
-				const float Radius = 22.0f * std::sqrt(1.0f - V * V) * (1.0f + 0.14f * V);
-				const float X = Outer ? Side * Radius : aCrack[Row] * Crack;
-				return Center + Offset + Axis * X + vec2(-Axis.y, Axis.x) * (V * 27.0f);
-			};
-			for(int i = 0; i < 12; ++i)
-			{
-				const float Light = 0.53f - i * 0.04f;
-				Graphics()->SetColor(Accent.r + (1 - Accent.r) * Light, Accent.g + (1 - Accent.g) * Light, Accent.b + (1 - Accent.b) * Light, Shell);
-				const IGraphics::CFreeformItem Strip(Point(i, Side < 0), Point(i, Side > 0), Point(i + 1, Side < 0), Point(i + 1, Side > 0));
-				Graphics()->QuadsDrawFreeform(&Strip, 1);
-			}
-			Disc(Center + Offset + vec2(Side * 10.0f, -10.0f), 3.2f, White, 0.8f * Shell);
+			Quad(vec2(0, 0), Edge(i, 3), Edge(i + 1, 3), Edge(i + 1, 3), Shell);
+			Quad(Edge(i, 3), Edge(i, 0), Edge(i + 1, 3), Edge(i + 1, 0), Ink);
+		}
+		Oval(vec2(-14, -23), vec2(4, 10), White, -6);
+		const vec2 Hole(1, 12 - 8 * Open);
+		const ColorRGBA Shadow(Shell.r * 0.69f, Shell.g * 0.69f, Shell.b * 0.69f, 1);
+		const ColorRGBA Inside(mix(Shadow.r, Ink.r, Open), mix(Shadow.g, Ink.g, Open), mix(Shadow.b, Ink.b, Open), 1);
+		const float R = 12 + 5 * Open + 8 * Break;
+		Oval(Hole, vec2(R, R + 3), Inside);
+		for(int i = 0; i < 12; ++i)
+		{
+			const vec2 D = direction(i * pi / 6.0f);
+			Oval(Hole + D * R, vec2(3, 4), Inside);
+			const vec2 Spot = D * (23.0f + i % 3);
+			Quad(Spot - vec2(1, 0), Spot - vec2(0, 1), Spot + vec2(0, 1), Spot + vec2(1, 0), Ink);
 		}
 	}
-	if(Burst > 0.0f)
+
+	// 3. Bright irregular fractures run out from the dark opening.
+	if(T >= MORPH_CRACK && T < MORPH_BURST)
 	{
-		const float Flash = std::max(0.0f, 1.0f - Burst * 6.0f);
-		if(Flash > 0)
-			Disc(Center, 18.0f + 25.0f * (1 - Flash), White, Flash * 0.85f);
-		for(int i = 0; i < 16; ++i)
+		for(int i = 0; i < 11; ++i)
 		{
-			const vec2 Dir = direction(i * (pi / 8.0f) + 0.16f);
-			const vec2 Pos = Center + Dir * (16.0f + (34 + i * 13 % 31) * Travel) + vec2(0, 28 * Burst * Burst);
-			const vec2 Tangent(-Dir.y, Dir.x);
-			const vec2 Tip = Pos + Dir * (9 * Fade);
-			const vec2 Width = Tangent * (3 * Fade);
-			const IGraphics::CFreeformItem Shard(Pos - Width, Pos + Width, Tip, Tip);
-			const ColorRGBA Color = i % 3 == 0 ? White : Accent;
-			Graphics()->SetColor(Color.r, Color.g, Color.b, Fade * Fade);
-			Graphics()->QuadsDrawFreeform(&Shard, 1);
+			const vec2 D = direction(i * 2 * pi / 11.0f + 0.18f);
+			const vec2 N(-D.y, D.x);
+			const vec2 Tip = D * (42 + Break * (12 + i % 4 * 4));
+			Spike(D * 19, Tip, N * 7, Ink);
+			Spike(D * 28, Tip, N * 5, White);
+			Spike(D * 15, D * 35 + N * 6, N * 3, White);
+		}
+		Oval(vec2(0, 0), vec2(25, 26), White.WithMultipliedAlpha(0.9f * std::sin(pi * Break)));
+	}
+
+	// 4–6. The lower cup stays at the origin while the fragments separate.
+	const float Shrink = 1 - 0.38f * Scatter;
+	if(T >= MORPH_BURST)
+	{
+		for(int i = 0; i < 12; ++i)
+		{
+			auto Rim = [&](int J, bool Outer) {
+				const float X = (J - 6) / 6.0f;
+				return vec2(X * 33 * Shrink, Outer ? 39 - 20 * X * X : 19 - 8 * X * X + (J % 2) * 6 + 6 * Scatter);
+			};
+			Quad(Rim(i, false), Rim(i + 1, false), Rim(i, true), Rim(i + 1, true), Shell.WithMultipliedAlpha(Fade));
+		}
+	}
+	// Green pointed sepals wrap around the base in all six poses.
+	for(int i = -2; i <= 2; ++i)
+	{
+		const vec2 Base(i * 9 * Shrink, 36 - i * i * 2);
+		const vec2 Tip = Base + vec2(i * 9 * Shrink, -(21 + i * i * 3) * (1 - 0.72f * Scatter));
+		Oval(Base, vec2(9, 6), Stem.WithMultipliedAlpha(Fade));
+		Spike(Base, Tip, vec2(9 * Shrink, 0), Stem.WithMultipliedAlpha(Fade));
+		Spike(Base, mix(Base, Tip, 0.86f), vec2(5 * Shrink, 0), Green.WithMultipliedAlpha(Fade));
+	}
+
+	if(T >= MORPH_BURST)
+	{
+		const float Travel = MorphEase(T, MORPH_BURST, 1);
+		const float Size = (1 - 0.6f * Scatter) * Fade;
+		const float Ray = 1 - MorphEase(T, MORPH_SCATTER, 1);
+		for(int i = 0; i < 28; ++i)
+		{
+			const vec2 D = direction(i * pi / 14.0f + 0.04f * (i % 3));
+			const vec2 N(-D.y, D.x);
+			const vec2 Start = D * (40 + Travel * 45 + i % 5 * 2);
+			Spike(Start, Start + D * (2 + Ray * (9 + i % 4 * 5)), N * (0.5f + Ray), White.WithMultipliedAlpha(Fade));
+			if(i % 2 || D.y > 0.55f)
+				continue;
+			const vec2 Pos = D * (28 + (24 + i % 5 * 4) * Travel) + vec2(0, 12 * Travel * Travel);
+			const vec2 Axis = direction(i + Travel * 3) * Size;
+			const vec2 Side(-Axis.y, Axis.x);
+			Quad(Pos - Axis * 10, Pos - Side * 7, Pos + Side * 7, Pos + Axis * 10, Ink.WithMultipliedAlpha(Fade));
+			Quad(Pos - Axis * 7, Pos - Side * 5, Pos + Side * 5, Pos + Axis * 7, Shell.WithMultipliedAlpha(Fade));
 		}
 	}
 	Graphics()->QuadsEnd();
-	Graphics()->SetColor(1, 1, 1, 1);
+	Graphics()->SetColor(White);
 }
 
 void CPlayers::CreateNinjaTeeRenderInfo()

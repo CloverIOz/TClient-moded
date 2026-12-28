@@ -11,8 +11,20 @@ class CPlayers : public CComponent
 {
 	friend class CGhost;
 
-	vec2 m_MorphPosition = vec2(0, 0);
-	int64_t m_MorphStart = 0;
+	struct CMorphSpawn
+	{
+		vec2 m_Position = vec2(0, 0);
+		int64_t m_Start = 0;
+		int m_DurationMs = 0;
+		int m_ClientId = -1;
+		float m_Progress = 0.0f;
+		bool m_Exited = false;
+	};
+	// Keep earlier bursts alive across rapid consecutive resets.
+	CMorphSpawn m_aMorphs[4];
+	bool m_HideLocalTee = false;
+	void UpdateMorphSpawn();
+	void DrawMorphSpawn(const CMorphSpawn &Morph);
 
 	void RenderHand6(const CTeeRenderInfo *pInfo, vec2 HandPos, float HandAngle, float Alpha);
 	void RenderHand7(const CTeeRenderInfo *pInfo, vec2 HandPos, float HandAngle, float Alpha);
@@ -59,7 +71,7 @@ public:
 
 	int Sizeof() const override { return sizeof(*this); }
 	void OnInit() override;
-	void OnReset() override { m_MorphStart = 0; }
+	void OnReset() override;
 	void StartMorphSpawn(vec2 Position);
 	void RenderMorphSpawn();
 	void OnRender() override;

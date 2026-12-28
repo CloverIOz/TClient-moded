@@ -310,9 +310,9 @@ void CMenus::RenderSettings(CUIRect MainView)
 			Details(DIAGONAL, [&](CUIRect Area) {
 				Slider(Area, g_Config.m_TcDiagonalMs, "Шаг", 80, 500, " мс", "Сколько времени удерживать каждую диагональ.");
 			});
-			Toggle(g_Config.m_TcMorphSpawn, "Morph Spawn", "Оболочка раскалывается в точке появления и остаётся там, когда вы уходите. Эффект виден только вам.", MORPH);
+			Toggle(g_Config.m_TcMorphSpawn, "Morph Spawn", "Яйцо раскрывается в точке спавна. Можно сразу двигаться или использовать хук. Эффект виден только вам.", MORPH);
 			Details(MORPH, [&](CUIRect Area) {
-				Slider(Area, g_Config.m_TcMorphSpawnMs, "Длительность", 350, 700, " мс", "Время от появления оболочки до исчезновения осколков.");
+				Slider(Area, g_Config.m_TcMorphSpawnMs, "Длительность", 350, 1600, " мс", "Время от появления оболочки до исчезновения осколков.");
 				CUIRect Line = Row(Area), Color;
 				Line.VSplitRight(54.0f, &Line, &Color);
 				Ui()->DoLabel(&Line, "Цвет оболочки и осколков", 13.0f, TEXTALIGN_ML);
