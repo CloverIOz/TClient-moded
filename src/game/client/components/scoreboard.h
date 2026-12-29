@@ -13,15 +13,21 @@
 #include <game/client/ui.h>
 #include <game/client/ui_rect.h>
 
+struct CNetObj_PlayerInfo;
+
 class CScoreboard : public CComponent
 {
 	std::set<std::string, std::less<>> m_Pins;
+	bool m_PinsDirty = false;
 
 	struct CScoreboardRenderState
 	{
 		float m_TeamStartX;
 		float m_TeamStartY;
 		int m_CurrentDDTeamSize;
+		int m_RowTeam = -1;
+		int m_NumRows = 0;
+		const CNetObj_PlayerInfo *m_apRows[MAX_CLIENTS];
 
 		CScoreboardRenderState() :
 			m_TeamStartX(0), m_TeamStartY(0), m_CurrentDDTeamSize(0) {}
@@ -126,7 +132,7 @@ public:
 	bool OnInput(const IInput::CEvent &Event) override;
 
 	bool IsActive() const;
-	bool IsPinned(const char *pName) const { return m_Pins.find(pName) != m_Pins.end(); }
+	void InvalidatePins() { m_PinsDirty = true; }
 };
 
 #endif

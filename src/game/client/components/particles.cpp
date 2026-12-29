@@ -186,11 +186,10 @@ void CParticles::OnInit()
 	Graphics()->QuadContainerUpload(m_ExtraParticleQuadContainerIndex);
 }
 
-bool CParticles::ParticleIsVisibleOnScreen(const vec2 &CurPos, float CurSize) const
+bool CParticles::ParticleIsVisibleOnScreen(const vec2 &CurPos, float CurSize, CScreenRect ScreenRect) const
 {
 	if(!Moded::Visible(CurPos, CurSize))
 		return false;
-	CScreenRect ScreenRect = Graphics()->GetScreen();
 
 	// for simplicity assume the worst case rotation, that increases the bounding box around the particle by its diagonal
 	const float SqrtOf2 = std::sqrt(2);
@@ -207,6 +206,7 @@ void CParticles::RenderGroup(int Group)
 {
 	if(m_aFirstPart[Group] == -1 || (g_Config.m_BcOptimizer && g_Config.m_BcOptimizerDisableParticles))
 		return;
+	const CScreenRect ScreenRect = Graphics()->GetScreen();
 	IGraphics::CTextureHandle *aParticles = GameClient()->m_ParticlesSkin.m_aSpriteParticles;
 	int FirstParticleOffset = SPRITE_PART_SLICE;
 	int ParticleQuadContainerIndex = m_ParticleQuadContainerIndex;
@@ -265,7 +265,7 @@ void CParticles::RenderGroup(int Group)
 			}
 
 			// the current position, respecting the size, is inside the viewport, render it, else ignore
-			if(ParticleIsVisibleOnScreen(p, Size))
+			if(ParticleIsVisibleOnScreen(p, Size, ScreenRect))
 			{
 				if((size_t)CurParticleRenderCount == GRAPHICS_MAX_PARTICLES_RENDER_COUNT || LastColor.r != m_aParticles[i].m_Color.r || LastColor.g != m_aParticles[i].m_Color.g || LastColor.b != m_aParticles[i].m_Color.b || LastColor.a != Alpha || LastQuadOffset != QuadOffset)
 				{
@@ -323,7 +323,7 @@ void CParticles::RenderGroup(int Group)
 			}
 
 			// the current position, respecting the size, is inside the viewport, render it, else ignore
-			if(ParticleIsVisibleOnScreen(p, Size))
+			if(ParticleIsVisibleOnScreen(p, Size, ScreenRect))
 			{
 				Graphics()->TextureSet(aParticles[m_aParticles[i].m_Spr - FirstParticleOffset]);
 				Graphics()->QuadsBegin();

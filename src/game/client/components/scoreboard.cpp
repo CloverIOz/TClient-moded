@@ -103,7 +103,11 @@ void CScoreboard::OnConsoleInit()
 	Console()->Register("tc_pin", "s[name]", CFGFLAG_CLIENT, [](IConsole::IResult *pResult, void *pUser) {
 		const char *pName = pResult->GetString(0);
 		if(pName[0] && str_length(pName) < MAX_NAME_LENGTH && str_utf8_check(pName))
-			static_cast<CScoreboard *>(pUser)->m_Pins.emplace(pName);
+		{
+			auto *pBoard = static_cast<CScoreboard *>(pUser);
+			if(pBoard->m_Pins.emplace(pName).second)
+				pBoard->InvalidatePins();
+		}
 	}, this, "Remember a scoreboard pin by exact name");
 	if(auto *pManager = Kernel()->RequestInterface<IConfigManager>())
 	{
@@ -358,7 +362,9 @@ void CScoreboard::RenderSpectators(CUIRect Spectators)
 	{
 		for(const auto *pInfo : GameClient()->m_Snap.m_apInfoByName)
 		{
-			if(pInfo && in_range(pInfo->m_ClientId, MAX_CLIENTS - 1) && pInfo->m_Team == TEAM_SPECTATORS && GameClient()->m_aClients[pInfo->m_ClientId].m_ScoreboardPinned == Pinned)
+			if(!pInfo)
+				break;
+			if(in_range(pInfo->m_ClientId, MAX_CLIENTS - 1) && pInfo->m_Team == TEAM_SPECTATORS && GameClient()->m_aClients[pInfo->m_ClientId].m_ScoreboardPinned == Pinned)
 				apSpectators[RemainingSpectators++] = pInfo;
 		}
 	}
@@ -633,20 +639,31 @@ void CScoreboard::RenderScoreboard(CUIRect Scoreboard, int Team, int CountStart,
 
 	// Partition the existing alive/dead order before splitting into columns.
 	// Keep the shared snapshot intact for other HUD components.
-	const CNetObj_PlayerInfo *apRows[MAX_CLIENTS] = {};
-	int NumRows = 0;
+	auto &apRows = State.m_apRows;
+	int &NumRows = State.m_NumRows;
 	auto Dead = [&](int Id) {
 		return (Client()->m_TranslationContext.m_aClients[Id].m_PlayerFlags7 & protocol7::PLAYERFLAG_DEAD) != 0;
 	};
-	for(bool Pinned : {true, false})
+	if(State.m_RowTeam != Team)
 	{
-		for(bool IsDead : {false, true})
+		State.m_RowTeam = Team;
+		NumRows = 0;
+		// Pinned alive/dead, then unpinned alive/dead. Reuse across columns.
+		const CNetObj_PlayerInfo *aapGroups[4][MAX_CLIENTS];
+		int aCounts[4] = {};
+		for(const auto *pInfo : GameClient()->m_Snap.m_apInfoByDDTeamScore)
 		{
-			for(const auto *pInfo : GameClient()->m_Snap.m_apInfoByDDTeamScore)
-			{
-				if(pInfo && in_range(pInfo->m_ClientId, MAX_CLIENTS - 1) && pInfo->m_Team == Team && GameClient()->m_aClients[pInfo->m_ClientId].m_ScoreboardPinned == Pinned && Dead(pInfo->m_ClientId) == IsDead)
-					apRows[NumRows++] = pInfo;
-			}
+			if(!pInfo)
+				break;
+			if(pInfo->m_Team != Team || !in_range(pInfo->m_ClientId, MAX_CLIENTS - 1))
+				continue;
+			const int Group = (GameClient()->m_aClients[pInfo->m_ClientId].m_ScoreboardPinned ? 0 : 2) + Dead(pInfo->m_ClientId);
+			aapGroups[Group][aCounts[Group]++] = pInfo;
+		}
+		for(int Group = 0; Group < 4; ++Group)
+		{
+			std::copy_n(aapGroups[Group], aCounts[Group], apRows + NumRows);
+			NumRows += aCounts[Group];
 		}
 	}
 	for(int i = CountStart; i < std::min(NumRows, CountEnd); ++i)
@@ -981,6 +998,13 @@ void CScoreboard::OnRender()
 			LockMouse();
 		}
 		return;
+	}
+
+	if(m_PinsDirty)
+	{
+		for(auto &Data : GameClient()->m_aClients)
+			Data.m_ScoreboardPinned = !m_Pins.empty() && Data.m_aName[0] && m_Pins.find(Data.m_aName) != m_Pins.end();
+		m_PinsDirty = false;
 	}
 
 	if(!GameClient()->m_Menus.IsActive() && !GameClient()->m_Chat.IsActive())
@@ -1359,6 +1383,7 @@ CUi::EPopupMenuFunctionResult CScoreboard::CScoreboardPopupContext::Render(void 
 		else
 			pScoreboard->m_Pins.emplace(Client.m_aName);
 		Client.m_ScoreboardPinned = !Client.m_ScoreboardPinned;
+		pScoreboard->InvalidatePins();
 		return CUi::POPUP_CLOSE_CURRENT;
 	}
 	View.HSplitTop(ItemSpacing * 2, nullptr, &View);

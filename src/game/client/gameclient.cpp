@@ -1801,7 +1801,7 @@ void CGameClient::InvalidateSnapshot()
 	mem_zero(&m_Snap, sizeof(m_Snap));
 	m_Snap.m_SpecInfo.m_Zoom = 1.0f;
 	m_Snap.m_LocalClientId = -1;
-	SnapCollectEntities();
+	SnapCollectEntities(); // Collect once, before processing this snapshot.
 }
 
 void CGameClient::OnNewSnapshot(bool DummySwapped)
@@ -1882,9 +1882,13 @@ void CGameClient::OnNewSnapshot(bool DummySwapped)
 				{
 					CClientData *pClient = &m_aClients[ClientId];
 
-					if(!IntsToStr(pInfo->m_aName, std::size(pInfo->m_aName), pClient->m_aName, std::size(pClient->m_aName)))
+					char aName[MAX_NAME_LENGTH];
+					if(!IntsToStr(pInfo->m_aName, std::size(pInfo->m_aName), aName, std::size(aName)))
+						str_copy(aName, "nameless tee");
+					if(str_comp(pClient->m_aName, aName) != 0)
 					{
-						str_copy(pClient->m_aName, "nameless tee");
+						str_copy(pClient->m_aName, aName);
+						m_Scoreboard.InvalidatePins();
 					}
 					IntsToStr(pInfo->m_aClan, std::size(pInfo->m_aClan), pClient->m_aClan, std::size(pClient->m_aClan));
 					pClient->m_Country = pInfo->m_Country;
@@ -2327,7 +2331,6 @@ void CGameClient::OnNewSnapshot(bool DummySwapped)
 	for(int i = 0; i < MAX_CLIENTS; ++i)
 	{
 		// update friend state
-		m_aClients[i].m_ScoreboardPinned = m_Snap.m_apPlayerInfos[i] && m_Scoreboard.IsPinned(m_aClients[i].m_aName);
 		m_aClients[i].m_Friend = !(i == m_Snap.m_LocalClientId || !m_Snap.m_apPlayerInfos[i] || !Friends()->IsFriend(m_aClients[i].m_aName, m_aClients[i].m_aClan, true));
 
 		// update foe state
@@ -2339,13 +2342,12 @@ void CGameClient::OnNewSnapshot(bool DummySwapped)
 	m_ReceivedDDNetPlayerFinishTimesMillis = m_ReceivedDDNetPlayer && HasTrueMillisecondFinishTimes;
 
 	// sort player infos by name
-	mem_copy(m_Snap.m_apInfoByName, m_Snap.m_apPlayerInfos, sizeof(m_Snap.m_apInfoByName));
-	std::stable_sort(m_Snap.m_apInfoByName, m_Snap.m_apInfoByName + MAX_CLIENTS,
+	int NumInfos = 0;
+	for(const auto *pInfo : m_Snap.m_apPlayerInfos)
+		if(pInfo)
+			m_Snap.m_apInfoByName[NumInfos++] = pInfo;
+	std::stable_sort(m_Snap.m_apInfoByName, m_Snap.m_apInfoByName + NumInfos,
 		[this](const CNetObj_PlayerInfo *pPlayer1, const CNetObj_PlayerInfo *pPlayer2) -> bool {
-			if(!pPlayer2)
-				return static_cast<bool>(pPlayer1);
-			if(!pPlayer1)
-				return false;
 			return str_comp_nocase(m_aClients[pPlayer1->m_ClientId].m_aName, m_aClients[pPlayer2->m_ClientId].m_aName) < 0;
 		});
 
@@ -2356,36 +2358,37 @@ void CGameClient::OnNewSnapshot(bool DummySwapped)
 	mem_copy(m_Snap.m_apInfoByScore, m_Snap.m_apInfoByName, sizeof(m_Snap.m_apInfoByScore));
 	auto TimeComparator = CGameClient::GetScoreComparator(TimeScore, m_ReceivedDDNetPlayerFinishTimes, Race7);
 	auto SortByTimeScore = [TimeComparator, this](const CNetObj_PlayerInfo *pPlayer1, const CNetObj_PlayerInfo *pPlayer2) -> bool {
-		if(!pPlayer2)
-			return static_cast<bool>(pPlayer1);
-		if(!pPlayer1)
-			return false;
 		if(m_ReceivedDDNetPlayerFinishTimes)
 			return TimeComparator(m_aClients[pPlayer1->m_ClientId].m_FinishTimeSeconds, m_aClients[pPlayer2->m_ClientId].m_FinishTimeSeconds, m_aClients[pPlayer1->m_ClientId].m_FinishTimeMillis, m_aClients[pPlayer2->m_ClientId].m_FinishTimeMillis);
 		return TimeComparator(pPlayer1->m_Score, pPlayer2->m_Score, 0, 0);
 	};
-	std::stable_sort(m_Snap.m_apInfoByScore, m_Snap.m_apInfoByScore + MAX_CLIENTS, SortByTimeScore);
+	std::stable_sort(m_Snap.m_apInfoByScore, m_Snap.m_apInfoByScore + NumInfos, SortByTimeScore);
 
-	// sort player infos by DDRace Team (and score between)
-	int Index = 0;
-	for(int Team = TEAM_FLOCK; Team < NUM_DDRACE_TEAMS; ++Team)
+	// Stable counting sort. Both input orders have exactly the same team counts.
+	int aOffsets[NUM_DDRACE_TEAMS + 1] = {};
+	int aTeams[MAX_CLIENTS];
+	for(int i = 0; i < NumInfos; ++i)
 	{
-		for(int i = 0; i < MAX_CLIENTS && Index < MAX_CLIENTS; ++i)
-		{
-			if(m_Snap.m_apInfoByScore[i] && m_Teams.Team(m_Snap.m_apInfoByScore[i]->m_ClientId) == Team)
-				m_Snap.m_apInfoByDDTeamScore[Index++] = m_Snap.m_apInfoByScore[i];
-		}
+		const int Id = m_Snap.m_apInfoByName[i]->m_ClientId;
+		const int Team = m_Teams.Team(Id);
+		aTeams[Id] = Team;
+		if(in_range(Team, NUM_DDRACE_TEAMS - 1))
+			++aOffsets[Team + 1];
 	}
-
-	// sort player infos by DDRace Team (and name between)
-	Index = 0;
-	for(int Team = TEAM_FLOCK; Team < NUM_DDRACE_TEAMS; ++Team)
+	for(int Team = TEAM_FLOCK + 1; Team < NUM_DDRACE_TEAMS; ++Team)
+		aOffsets[Team] += aOffsets[Team - 1];
+	int aScoreOffsets[NUM_DDRACE_TEAMS + 1];
+	mem_copy(aScoreOffsets, aOffsets, sizeof(aOffsets));
+	for(int i = 0; i < NumInfos; ++i)
 	{
-		for(int i = 0; i < MAX_CLIENTS && Index < MAX_CLIENTS; ++i)
-		{
-			if(m_Snap.m_apInfoByName[i] && m_Teams.Team(m_Snap.m_apInfoByName[i]->m_ClientId) == Team)
-				m_Snap.m_apInfoByDDTeamName[Index++] = m_Snap.m_apInfoByName[i];
-		}
+		const auto *pByName = m_Snap.m_apInfoByName[i];
+		const auto *pByScore = m_Snap.m_apInfoByScore[i];
+		const int NameTeam = aTeams[pByName->m_ClientId];
+		const int ScoreTeam = aTeams[pByScore->m_ClientId];
+		if(in_range(NameTeam, NUM_DDRACE_TEAMS - 1))
+			m_Snap.m_apInfoByDDTeamName[aOffsets[NameTeam]++] = pByName;
+		if(in_range(ScoreTeam, NUM_DDRACE_TEAMS - 1))
+			m_Snap.m_apInfoByDDTeamScore[aScoreOffsets[ScoreTeam]++] = pByScore;
 	}
 
 	if(ServerInfo.m_aGameType[0] != '0')
@@ -2655,8 +2658,6 @@ void CGameClient::OnNewSnapshot(bool DummySwapped)
 		const bool RaceFlag = m_Snap.m_pGameInfoObj->m_GameStateFlags & GAMESTATEFLAG_RACETIME;
 		m_LastRaceTick = RaceFlag ? -m_Snap.m_pGameInfoObj->m_WarmupTimer : -1;
 	}
-
-	SnapCollectEntities(); // creates a collection that associates EntityEx snap items with the entities they belong to
 
 	UpdateLocalTuning();
 	m_IsDummySwapping = 0;
@@ -5865,16 +5866,16 @@ void CGameClient::SnapCollectEntities()
 {
 	int NumSnapItems = Client()->SnapNumItems(IClient::SNAP_CURRENT);
 
-	std::vector<CSnapEntities> vItemData;
-	std::vector<CSnapEntities> vItemEx;
+	m_vSnapEntities.clear();
+	m_vSnapEntityExtras.clear();
 
 	for(int Index = 0; Index < NumSnapItems; Index++)
 	{
 		const IClient::CSnapItem Item = Client()->SnapGetItem(IClient::SNAP_CURRENT, Index);
 		if(Item.m_Type == NETOBJTYPE_ENTITYEX)
-			vItemEx.push_back({Item, nullptr});
+			m_vSnapEntityExtras.push_back({Item, nullptr});
 		else if(Item.m_Type == NETOBJTYPE_PICKUP || Item.m_Type == NETOBJTYPE_DDNETPICKUP || Item.m_Type == NETOBJTYPE_LASER || Item.m_Type == NETOBJTYPE_DDNETLASER || Item.m_Type == NETOBJTYPE_PROJECTILE || Item.m_Type == NETOBJTYPE_DDRACEPROJECTILE || Item.m_Type == NETOBJTYPE_DDNETPROJECTILE)
-			vItemData.push_back({Item, nullptr});
+			m_vSnapEntities.push_back({Item, nullptr});
 	}
 
 	// sort by id
@@ -5887,23 +5888,21 @@ void CGameClient::SnapCollectEntities()
 		}
 	};
 
-	std::sort(vItemData.begin(), vItemData.end(), CEntComparer());
-	std::sort(vItemEx.begin(), vItemEx.end(), CEntComparer());
+	std::sort(m_vSnapEntities.begin(), m_vSnapEntities.end(), CEntComparer());
+	std::sort(m_vSnapEntityExtras.begin(), m_vSnapEntityExtras.end(), CEntComparer());
 
 	// merge extended items with items they belong to
-	m_vSnapEntities.clear();
-
 	size_t IndexEx = 0;
-	for(const CSnapEntities &Ent : vItemData)
+	for(CSnapEntities &Ent : m_vSnapEntities)
 	{
-		while(IndexEx < vItemEx.size() && vItemEx[IndexEx].m_Item.m_Id < Ent.m_Item.m_Id)
+		while(IndexEx < m_vSnapEntityExtras.size() && m_vSnapEntityExtras[IndexEx].m_Item.m_Id < Ent.m_Item.m_Id)
 			IndexEx++;
 
 		const CNetObj_EntityEx *pDataEx = nullptr;
-		if(IndexEx < vItemEx.size() && vItemEx[IndexEx].m_Item.m_Id == Ent.m_Item.m_Id)
-			pDataEx = (const CNetObj_EntityEx *)vItemEx[IndexEx].m_Item.m_pData;
+		if(IndexEx < m_vSnapEntityExtras.size() && m_vSnapEntityExtras[IndexEx].m_Item.m_Id == Ent.m_Item.m_Id)
+			pDataEx = (const CNetObj_EntityEx *)m_vSnapEntityExtras[IndexEx].m_Item.m_pData;
 
-		m_vSnapEntities.push_back({Ent.m_Item, pDataEx});
+		Ent.m_pDataEx = pDataEx;
 	}
 }
 

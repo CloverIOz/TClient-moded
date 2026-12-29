@@ -44,7 +44,7 @@ void CTooltips::SetFadeTime(const void *pId, float Time)
 void CTooltips::DoToolTip(const void *pId, const CUIRect *pNearRect, const char *pText, float WidthHint)
 {
 	uintptr_t Id = reinterpret_cast<uintptr_t>(pId);
-	const auto &[Entry, WasInserted] = m_Tooltips.emplace(Id, CTooltip{
+	const auto &[Entry, WasInserted] = m_Tooltips.try_emplace(Id, CTooltip{
 									  pId,
 									  *pNearRect,
 									  pText,

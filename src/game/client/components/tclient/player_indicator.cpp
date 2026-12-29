@@ -7,18 +7,11 @@
 #include <game/client/gameclient.h>
 #include <game/client/render.h>
 
-static vec2 NormalizedDirection(vec2 Src, vec2 Dst)
-{
-	return normalize(vec2(Dst.x - Src.x, Dst.y - Src.y));
-}
-
-static float DistanceBetweenTwoPoints(vec2 Src, vec2 Dst)
-{
-	return std::sqrt(std::pow(Dst.x - Src.x, 2.0f) + std::pow(Dst.y - Src.y, 2.0f));
-}
-
 void CPlayerIndicator::OnRender()
 {
+	if(!g_Config.m_TcPlayerIndicator || !g_Config.m_TcIndicatorOpacity)
+		return;
+
 	// Don't render if we can't find our own tee
 	if(GameClient()->m_Snap.m_LocalClientId == -1 || !GameClient()->m_Snap.m_aCharacters[GameClient()->m_Snap.m_LocalClientId].m_Active)
 		return;
@@ -27,10 +20,8 @@ void CPlayerIndicator::OnRender()
 	if(!GameClient()->m_GameInfo.m_Race || Client()->State() == IClient::STATE_DEMOPLAYBACK || !GameClient()->m_Camera.ZoomAllowed())
 		return;
 
-	vec2 Position = GameClient()->m_aClients[GameClient()->m_Snap.m_LocalClientId].m_RenderPos;
-
-	if(g_Config.m_TcPlayerIndicator != 1)
-		return;
+	const vec2 Position = GameClient()->m_aClients[GameClient()->m_Snap.m_LocalClientId].m_RenderPos;
+	const CScreenRect ScreenRect = Graphics()->GetScreen();
 
 	Graphics()->TextureClear();
 	ColorRGBA Col = ColorRGBA(0.0f, 0.0f, 0.0f, 1.0f);
@@ -41,8 +32,7 @@ void CPlayerIndicator::OnRender()
 			if(!GameClient()->m_Snap.m_apPlayerInfos[i] || i == GameClient()->m_Snap.m_LocalClientId)
 				continue;
 
-			CGameClient::CClientData OtherTee = GameClient()->m_aClients[i];
-			CCharacterCore *pOtherCharacter = &GameClient()->m_aClients[i].m_Predicted;
+			const auto &OtherTee = GameClient()->m_aClients[i];
 			if(
 				OtherTee.m_Team == GameClient()->m_aClients[GameClient()->m_Snap.m_LocalClientId].m_Team &&
 				!OtherTee.m_Spec &&
@@ -52,26 +42,27 @@ void CPlayerIndicator::OnRender()
 					continue;
 
 				// Hide tees on our screen if the config is set to do so
-				const CScreenRect ScreenRect = Graphics()->GetScreen();
-				if(g_Config.m_TcIndicatorHideVisible && ScreenRect.Inside(GameClient()->m_aClients[i].m_RenderPos))
+				if(g_Config.m_TcIndicatorHideVisible && ScreenRect.Inside(OtherTee.m_RenderPos))
 					continue;
 
-				vec2 Norm = NormalizedDirection(GameClient()->m_aClients[i].m_RenderPos, GameClient()->m_aClients[GameClient()->m_Snap.m_LocalClientId].m_RenderPos) * (-1);
+				const vec2 Delta = OtherTee.m_RenderPos - Position;
+				const float Distance = length(Delta);
+				const vec2 Norm = Distance > 0 ? Delta / Distance : vec2(0, 0);
 
 				float Offset = g_Config.m_TcIndicatorOffset;
 				if(g_Config.m_TcIndicatorVariableDistance)
 				{
 					Offset = mix((float)g_Config.m_TcIndicatorOffset, (float)g_Config.m_TcIndicatorOffsetMax,
-						std::min(DistanceBetweenTwoPoints(Position, OtherTee.m_RenderPos) / g_Config.m_TcIndicatorMaxDistance, 1.0f));
+						std::min(Distance / g_Config.m_TcIndicatorMaxDistance, 1.0f));
 				}
 
 				vec2 IndicatorPos(Norm.x * Offset + Position.x, Norm.y * Offset + Position.y);
-				CTeeRenderInfo TeeInfo = OtherTee.m_RenderInfo;
+				const bool Frozen = OtherTee.m_FreezeEnd > 0 || OtherTee.m_DeepFrozen;
 				float Alpha = g_Config.m_TcIndicatorOpacity / 100.0f;
-				if(OtherTee.m_FreezeEnd > 0 || OtherTee.m_DeepFrozen)
+				if(Frozen)
 				{
 					// check if player is frozen or is getting saved
-					if(pOtherCharacter->m_IsInFreeze == 0)
+					if(OtherTee.m_Predicted.m_IsInFreeze == 0)
 					{
 						// player is on the way to get free again
 						Col = color_cast<ColorRGBA>(ColorHSLA(g_Config.m_TcIndicatorSaved));
@@ -82,15 +73,7 @@ void CPlayerIndicator::OnRender()
 						Col = color_cast<ColorRGBA>(ColorHSLA(g_Config.m_TcIndicatorFreeze));
 					}
 					if(g_Config.m_TcIndicatorTees)
-					{
-						TeeInfo.m_ColorBody.r *= 0.4f;
-						TeeInfo.m_ColorBody.g *= 0.4f;
-						TeeInfo.m_ColorBody.b *= 0.4f;
-						TeeInfo.m_ColorFeet.r *= 0.4f;
-						TeeInfo.m_ColorFeet.g *= 0.4f;
-						TeeInfo.m_ColorFeet.b *= 0.4f;
 						Alpha *= 0.8f;
-					}
 				}
 				else
 				{
@@ -134,10 +117,19 @@ void CPlayerIndicator::OnRender()
 
 				Col.a = Alpha;
 
-				TeeInfo.m_Size = g_Config.m_TcIndicatorRadius * 4.0f;
-
 				if(g_Config.m_TcIndicatorTees)
 				{
+					CTeeRenderInfo TeeInfo = OtherTee.m_RenderInfo;
+					TeeInfo.m_Size = g_Config.m_TcIndicatorRadius * 4.0f;
+					if(Frozen)
+					{
+						TeeInfo.m_ColorBody.r *= 0.4f;
+						TeeInfo.m_ColorBody.g *= 0.4f;
+						TeeInfo.m_ColorBody.b *= 0.4f;
+						TeeInfo.m_ColorFeet.r *= 0.4f;
+						TeeInfo.m_ColorFeet.g *= 0.4f;
+						TeeInfo.m_ColorFeet.b *= 0.4f;
+					}
 					RenderTools()->RenderTee(CAnimState::GetIdle(), &TeeInfo, OtherTee.m_RenderCur.m_Emote, vec2(1.0f, 0.0f), IndicatorPos, Col.a);
 				}
 				else

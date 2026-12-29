@@ -1040,6 +1040,7 @@ private:
 	std::unique_ptr<IMap> m_pMap;
 
 	std::vector<CSnapEntities> m_vSnapEntities;
+	std::vector<CSnapEntities> m_vSnapEntityExtras;
 	void SnapCollectEntities();
 
 	bool m_aDDRaceMsgSent[NUM_DUMMIES];

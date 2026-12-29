@@ -29,7 +29,17 @@ class CPlayers : public CComponent
 	} m_Spider;
 	void PlaceSpider(vec2 Player);
 	void RenderSpider();
+	struct CImpactCache
+	{
+		int m_Weapon = -1;
+		vec2 m_Start{}, m_Target{}, m_End{};
+		float m_Speed{}, m_Curvature{}, m_Lifetime{};
+		float m_Reach{}, m_BounceCost{}, m_Bounces{};
+		int m_Rate{}, m_OldTeleport{};
+		bool m_Visible = false;
+	} m_Impact;
 	void RenderImpact();
+	bool TraceImpact(int Weapon, vec2 &Pos, vec2 Dir);
 	void StepSpider(vec2 Player);
 	void DrawSpider(vec2 Player);
 
@@ -45,6 +55,7 @@ class CPlayers : public CComponent
 	// Keep earlier bursts alive across rapid consecutive resets.
 	CMorphSpawn m_aMorphs[4];
 	bool m_HideLocalTee = false;
+	bool m_MorphActive = false;
 	void UpdateMorphSpawn();
 	void DrawMorphSpawn(const CMorphSpawn &Morph);
 
@@ -95,7 +106,7 @@ public:
 	void OnInit() override;
 	void OnReset() override;
 	static int &WeaponScalePercent(int Weapon);
-	void WeaponPreview(int Weapon, vec2 Pos, float Size);
+	void WeaponPreview(int Weapon, vec2 Pos, const CTeeRenderInfo &Tee);
 	void ImpactMarker(int Weapon, vec2 Pos, bool Preview);
 	void ResetSpider() { m_Spider.m_ClientId = -1; }
 	void StartMorphSpawn(vec2 Position);

@@ -510,8 +510,6 @@ void CBgDraw::OnRender()
 	if(Client()->State() != IClient::STATE_ONLINE && Client()->State() != IClient::STATE_DEMOPLAYBACK)
 		return;
 
-	Graphics()->TextureClear();
-
 	float Delta = Client()->RenderFrameTime();
 
 	m_NextAutoSave -= Delta;
@@ -527,6 +525,8 @@ void CBgDraw::OnRender()
 		// Handle updating active item
 		const InputMode Input = m_aInputData[Dummy];
 		std::optional<CBgDrawItem *> &ActiveItem = m_apActiveItems[Dummy];
+		if(Input == InputMode::NONE && !ActiveItem && !m_aLastPos[Dummy])
+			continue;
 		vec2 Pos;
 		if(GameClient()->m_Snap.m_SpecInfo.m_Active && Dummy == g_Config.m_ClDummy)
 			Pos = GameClient()->m_Camera.m_Center;
@@ -566,6 +566,9 @@ void CBgDraw::OnRender()
 			LastPos = std::nullopt;
 		}
 	}
+	if(m_pvItems->empty())
+		return;
+	Graphics()->TextureClear();
 	// Remove extra items
 	MakeSpaceFor(0);
 	// Update age of items, delete old items, render items
@@ -585,10 +588,11 @@ void CBgDraw::OnRender()
 			if(g_Config.m_TcBgDrawFadeTime > 0 && Item.m_SecondsAge > (float)g_Config.m_TcBgDrawFadeTime)
 				Item.m_Killed = true;
 		}
-		if(Item.BoundingBox().m_Min.x < ScreenRect.m_BottomRight.x &&
-			Item.BoundingBox().m_Max.x > ScreenRect.m_TopLeft.x &&
-			Item.BoundingBox().m_Min.y < ScreenRect.m_BottomRight.y &&
-			Item.BoundingBox().m_Max.y > ScreenRect.m_TopLeft.y)
+		const auto &Bounds = Item.BoundingBox();
+		if(Bounds.m_Min.x < ScreenRect.m_BottomRight.x &&
+			Bounds.m_Max.x > ScreenRect.m_TopLeft.x &&
+			Bounds.m_Min.y < ScreenRect.m_BottomRight.y &&
+			Bounds.m_Max.y > ScreenRect.m_TopLeft.y)
 		{
 			Item.Render();
 		}

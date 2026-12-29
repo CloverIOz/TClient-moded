@@ -318,54 +318,57 @@ void CStatusBar::OnRender()
 	Graphics()->DrawRect(m_BarX, m_BarY, m_Width, m_BarHeight, color_cast<ColorRGBA>(ColorHSLA(g_Config.m_TcStatusBarColor)).WithAlpha(g_Config.m_TcStatusBarAlpha / 100.0f), 0, 0);
 	TextRender()->TextColor(color_cast<ColorRGBA>(ColorHSLA(g_Config.m_TcStatusBarTextColor)).WithAlpha(g_Config.m_TcStatusBarTextAlpha / 100.0f));
 
-	// std::vector<CStatusItem *> m_StatusBarItems = {&m_LocalTime, &m_LocalTime, &m_Space, &m_LocalTime};
+	// Measure each field once. TextWidth also lays out the glyphs.
+	struct CField
+	{
+		float m_Width, m_Label;
+		bool m_Space;
+	};
+	CField aFields[STATUSBAR_MAX_SIZE];
 	int SpaceCount = 0;
-	const int ItemCount = (int)m_StatusBarItems.size();
+	const int ItemCount = std::min((int)m_StatusBarItems.size(), (int)STATUSBAR_MAX_SIZE);
 	float UsedWidth = 0.0f;
 	float AvailableWidth = m_Width - m_Margin * 2.0f; // 1 extra margin on the sides
 	// Count the number of spaces and determine how much unused space there is
-	for(const CStatusItem *Item : m_StatusBarItems)
+	for(int i = 0; i < ItemCount; ++i)
 	{
-		if(str_comp(Item->m_aName, "Space") == 0)
-			++SpaceCount;
-		else
-		{
-			float ItemWidth = Item->m_GetWidth();
-			if(g_Config.m_TcStatusBarLabels && Item->m_ShowLabel && ItemWidth > 0.0f)
-				ItemWidth += LabelWidth(Item->m_aDisplayName);
-			UsedWidth += ItemWidth;
-		}
+		const auto *pItem = m_StatusBarItems[i];
+		const bool Space = str_comp(pItem->m_aName, "Space") == 0;
+		const float Width = Space ? 0.f : pItem->m_GetWidth();
+		const float Label = g_Config.m_TcStatusBarLabels && pItem->m_ShowLabel && Width > 0.f ? LabelWidth(pItem->m_aDisplayName) : 0.f;
+		aFields[i] = {Width, Label, Space};
+		UsedWidth += Width + Label;
+		SpaceCount += Space;
 	}
 	UsedWidth += m_Margin * (ItemCount + 1);
 	AvailableWidth -= UsedWidth;
 	// AvailableWidth can be negative so might as well not make it even worse
-	float SpaceWidth = std::max((AvailableWidth) / (float)SpaceCount, 0.0f);
+	const float SpaceWidth = SpaceCount ? std::max(AvailableWidth / SpaceCount, 0.f) : 0.f;
 
-	float SpaceBetweenItems = std::max(AvailableWidth / (float)(ItemCount - 1), 0.0f);
-	if(SpaceCount > 0)
-		SpaceBetweenItems = 0;
+	const float SpaceBetweenItems = !SpaceCount && ItemCount > 1 ? std::max(AvailableWidth / (ItemCount - 1), 0.f) : 0.f;
 
 	m_CursorY = m_BarY + (m_BarHeight - m_FontSize) / 2;
 
 	m_CursorX = m_Margin;
 	// Render items
-	for(const CStatusItem *Item : m_StatusBarItems)
+	for(int i = 0; i < ItemCount; ++i)
 	{
+		const auto *Item = m_StatusBarItems[i];
 		m_CursorX += m_Margin;
-		float ItemWidth = Item->m_GetWidth();
+		const float ItemWidth = aFields[i].m_Width;
 
 		if(ItemWidth > 0.0f)
 		{
 			if(g_Config.m_TcStatusBarLabels && Item->m_ShowLabel)
 			{
 				LabelRender(Item->m_aDisplayName);
-				m_CursorX += LabelWidth(Item->m_aDisplayName);
+				m_CursorX += aFields[i].m_Label;
 			}
 			Item->m_RenderItem();
 		}
 
 		m_CursorX += ItemWidth;
-		if(str_comp(Item->m_aName, "Space") == 0)
+		if(aFields[i].m_Space)
 			m_CursorX += SpaceWidth;
 
 		m_CursorX += SpaceBetweenItems;

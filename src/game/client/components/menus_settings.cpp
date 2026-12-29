@@ -261,7 +261,7 @@ void CMenus::RenderSettings(CUIRect MainView)
 			if(Ui()->DoButton_FontIcon(pGear, FontIcon::GEAR, 0, &Gear, BUTTONFLAG_LEFT))
 				s_aExpanded[Id] = !s_aExpanded[Id];
 			GameClient()->m_Tooltips.DoToolTip(pGear, &Gear, pHelp, 275);
-			if(Box.h > 0.01f)
+			if(Box.h > 0.01f && !Scroll.RectClipped(Box))
 			{
 				Ui()->ClipEnable(&Box);
 				Box.h = Height;
@@ -276,10 +276,17 @@ void CMenus::RenderSettings(CUIRect MainView)
 				static const char *s_apNames[] = {"Молоток", "Пистолет", "Дробовик", "Гранатомёт", "Лазер", "Катана"};
 				static CLineInputNumber s_aValues[NUM_WEAPONS];
 				static CButtonContainer s_aReset[NUM_WEAPONS];
+				CTeeRenderInfo Tee;
+				Tee.Apply(GameClient()->m_Skins.Find(g_Config.m_ClPlayerSkin));
+				Tee.ApplyColors(g_Config.m_ClPlayerUseCustomColor, g_Config.m_ClPlayerColorBody, g_Config.m_ClPlayerColorFeet);
+				Tee.m_Size = 32;
 				for(int i = 0; i < NUM_WEAPONS; ++i)
 				{
 					CUIRect Line, Preview, Edit, Reset;
 					Area.HSplitTop(48, &Line, &Area);
+					const auto *pClip = Ui()->ClipArea();
+					if((Line.y >= pClip->y + pClip->h || Line.y + Line.h <= pClip->y) && !s_aValues[i].IsActive())
+						continue;
 					Line.VSplitLeft(140, &Preview, &Line);
 					Line.HMargin(14, &Line);
 					Line.VSplitRight(22, &Line, &Reset);
@@ -304,7 +311,7 @@ void CMenus::RenderSettings(CUIRect MainView)
 						Input.SetInteger(Size);
 					}
 					GameClient()->m_Tooltips.DoToolTip(&s_aReset[i], &Reset, "Вернуть размер 100%");
-					GameClient()->m_Players.WeaponPreview(i, Preview.Center() - vec2(10, 0), 32);
+					GameClient()->m_Players.WeaponPreview(i, Preview.Center() - vec2(10, 0), Tee);
 				}
 			});
 		}
@@ -325,6 +332,9 @@ void CMenus::RenderSettings(CUIRect MainView)
 					const bool Blast = Weapon == -1;
 					CUIRect Group, Preview, Line, Picker;
 					Area.HSplitTop(67, &Group, &Area);
+					const auto *pClip = Ui()->ClipArea();
+					if(Group.y >= pClip->y + pClip->h + (Blast ? 24.f : 0.f) || Group.y + Group.h <= pClip->y)
+						return;
 					Group.VSplitLeft(70, &Preview, &Group);
 					Group.HSplitTop(21, &Line, &Group);
 					Line.VSplitRight(54, &Line, &Picker);
@@ -449,7 +459,7 @@ void CMenus::RenderSettings(CUIRect MainView)
 				return;
 			CUIRect Area;
 			Panel.HSplitTop(aHeight[Gear], &Area, &Panel);
-			if(Locked)
+			if(Locked || Scroll.RectClipped(Area))
 				return;
 			Area.VSplitLeft(21.0f, nullptr, &Area);
 			Ui()->ClipEnable(&Area);
@@ -521,6 +531,9 @@ void CMenus::RenderSettings(CUIRect MainView)
 					CUIRect &Column = aColumns[i / Rows];
 					CUIRect Cell, Preview, Name, Check;
 					Column.HSplitTop(Height, &Cell, &Column);
+					const auto *pClip = Ui()->ClipArea();
+					if(Cell.y >= pClip->y + pClip->h || Cell.y + Cell.h <= pClip->y)
+						continue;
 					Cell.Margin(1.0f, &Cell);
 					Cell.VSplitLeft(Height * 1.4f, &Preview, &Name);
 					Name.VSplitRight(18.0f, &Name, &Check);

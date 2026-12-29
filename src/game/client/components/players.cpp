@@ -4,6 +4,7 @@
 #include "players.h"
 
 #include <array>
+#include <optional>
 
 #include <base/color.h>
 #include <base/dbg.h>
@@ -1158,23 +1159,28 @@ void CPlayers::OnRender()
 		return;
 
 	// update render info for ninja
-	CTeeRenderInfo aRenderInfo[MAX_CLIENTS];
+	std::optional<CTeeRenderInfo> aRenderInfo[MAX_CLIENTS];
+	int aActive[MAX_CLIENTS];
+	int NumActive = 0;
 	const bool IsTeamPlay = GameClient()->IsTeamPlay();
 	for(int i = 0; i < MAX_CLIENTS; ++i)
 	{
-		aRenderInfo[i] = GameClient()->m_aClients[i].m_RenderInfo;
-		aRenderInfo[i].m_TeeRenderFlags = 0;
+		if(!IsPlayerInfoAvailable(i))
+			continue;
+		aActive[NumActive++] = i;
+		auto &Info = aRenderInfo[i].emplace(GameClient()->m_aClients[i].m_RenderInfo);
+		Info.m_TeeRenderFlags = 0;
 
 		// predict freeze skin only for local players
 		bool Frozen = false;
 		if(i == GameClient()->m_aLocalIds[0] || i == GameClient()->m_aLocalIds[1])
 		{
 			if(GameClient()->m_aClients[i].m_Predicted.m_FreezeEnd != 0)
-				aRenderInfo[i].m_TeeRenderFlags |= TEE_EFFECT_FROZEN | TEE_NO_WEAPON;
+				Info.m_TeeRenderFlags |= TEE_EFFECT_FROZEN | TEE_NO_WEAPON;
 			if(GameClient()->m_aClients[i].m_Predicted.m_LiveFrozen)
-				aRenderInfo[i].m_TeeRenderFlags |= TEE_EFFECT_FROZEN;
+				Info.m_TeeRenderFlags |= TEE_EFFECT_FROZEN;
 			if(GameClient()->m_aClients[i].m_Predicted.m_Invincible)
-				aRenderInfo[i].m_TeeRenderFlags |= TEE_EFFECT_SPARKLE;
+				Info.m_TeeRenderFlags |= TEE_EFFECT_SPARKLE;
 
 			Frozen = GameClient()->m_aClients[i].m_Predicted.m_FreezeEnd != 0;
 			// TClient
@@ -1184,11 +1190,11 @@ void CPlayers::OnRender()
 		else
 		{
 			if(GameClient()->m_aClients[i].m_FreezeEnd != 0)
-				aRenderInfo[i].m_TeeRenderFlags |= TEE_EFFECT_FROZEN | TEE_NO_WEAPON;
+				Info.m_TeeRenderFlags |= TEE_EFFECT_FROZEN | TEE_NO_WEAPON;
 			if(GameClient()->m_aClients[i].m_LiveFrozen)
-				aRenderInfo[i].m_TeeRenderFlags |= TEE_EFFECT_FROZEN;
+				Info.m_TeeRenderFlags |= TEE_EFFECT_FROZEN;
 			if(GameClient()->m_aClients[i].m_Invincible)
-				aRenderInfo[i].m_TeeRenderFlags |= TEE_EFFECT_SPARKLE;
+				Info.m_TeeRenderFlags |= TEE_EFFECT_SPARKLE;
 
 			Frozen = GameClient()->m_Snap.m_aCharacters[i].m_HasExtendedData && GameClient()->m_Snap.m_aCharacters[i].m_ExtendedData.m_FreezeEnd != 0;
 		}
@@ -1197,33 +1203,33 @@ void CPlayers::OnRender()
 		if(g_Config.m_TcFrozenKatana > 0 && Frozen)
 		{
 			GameClient()->m_aClients[i].m_RenderCur.m_Weapon = WEAPON_NINJA;
-			aRenderInfo[i].m_TeeRenderFlags &= ~TEE_NO_WEAPON;
+			Info.m_TeeRenderFlags &= ~TEE_NO_WEAPON;
 		}
 
 		if((GameClient()->m_aClients[i].m_RenderCur.m_Weapon == WEAPON_NINJA || (Frozen && !GameClient()->m_GameInfo.m_NoSkinChangeForFrozen)) && g_Config.m_ClShowNinja)
 		{
 			// change the skin for the player to the ninja
-			aRenderInfo[i].m_aSixup[g_Config.m_ClDummy].Reset();
-			aRenderInfo[i].ApplySkin(NinjaTeeRenderInfo()->TeeRenderInfo());
-			aRenderInfo[i].m_CustomColoredSkin = IsTeamPlay;
+			Info.m_aSixup[g_Config.m_ClDummy].Reset();
+			Info.ApplySkin(NinjaTeeRenderInfo()->TeeRenderInfo());
+			Info.m_CustomColoredSkin = IsTeamPlay;
 			if(!IsTeamPlay)
 			{
-				aRenderInfo[i].m_ColorBody = ColorRGBA(1, 1, 1);
-				aRenderInfo[i].m_ColorFeet = ColorRGBA(1, 1, 1);
+				Info.m_ColorBody = ColorRGBA(1, 1, 1);
+				Info.m_ColorFeet = ColorRGBA(1, 1, 1);
 
 				if(g_Config.m_TcColorFreeze)
 				{
 					bool CustomColor = GameClient()->m_aClients[i].m_RenderInfo.m_CustomColoredSkin;
-					aRenderInfo[i].m_CustomColoredSkin = true;
+					Info.m_CustomColoredSkin = true;
 
-					aRenderInfo[i].m_ColorFeet = g_Config.m_TcColorFreezeFeet ? GameClient()->m_aClients[i].m_RenderInfo.m_ColorFeet : ColorRGBA(1, 1, 1);
+					Info.m_ColorFeet = g_Config.m_TcColorFreezeFeet ? GameClient()->m_aClients[i].m_RenderInfo.m_ColorFeet : ColorRGBA(1, 1, 1);
 					float Darken = (g_Config.m_TcColorFreezeDarken / 100.0f) * 0.5f + 0.5f;
 
-					aRenderInfo[i].m_ColorBody = GameClient()->m_aClients[i].m_RenderInfo.m_ColorBody;
+					Info.m_ColorBody = GameClient()->m_aClients[i].m_RenderInfo.m_ColorBody;
 					if(!CustomColor)
-						aRenderInfo[i].m_ColorBody = GameClient()->m_aClients[i].m_RenderInfo.m_BloodColor;
+						Info.m_ColorBody = GameClient()->m_aClients[i].m_RenderInfo.m_BloodColor;
 
-					aRenderInfo[i].m_ColorBody = ColorRGBA(aRenderInfo[i].m_ColorBody.r * Darken, aRenderInfo[i].m_ColorBody.g * Darken, aRenderInfo[i].m_ColorBody.b * Darken, 1.0);
+					Info.m_ColorBody = ColorRGBA(Info.m_ColorBody.r * Darken, Info.m_ColorBody.g * Darken, Info.m_ColorBody.b * Darken, 1.0);
 				}
 			}
 		}
@@ -1238,23 +1244,26 @@ void CPlayers::OnRender()
 	constexpr float PlayerBorderBuffer = 100.0f;
 	ScreenRect.Expand(PlayerBorderBuffer);
 
-	RenderSpider();
-	UpdateMorphSpawn();
+	if(g_Config.m_TcSpider || m_Spider.m_ClientId != -1)
+		RenderSpider();
+	if(m_MorphActive)
+		UpdateMorphSpawn();
 
 	// render everyone else's hook, then our own
 	const int LocalClientId = GameClient()->m_Snap.m_LocalClientId;
-	for(int ClientId = 0; ClientId < MAX_CLIENTS; ClientId++)
+	for(int i = 0; i < NumActive; ++i)
 	{
-		if(ClientId == LocalClientId || !IsPlayerInfoAvailable(ClientId))
+		const int ClientId = aActive[i];
+		if(ClientId == LocalClientId)
 		{
 			continue;
 		}
-		RenderHook(ScreenRect, &GameClient()->m_aClients[ClientId].m_RenderPrev, &GameClient()->m_aClients[ClientId].m_RenderCur, &aRenderInfo[ClientId], ClientId);
+		RenderHook(ScreenRect, &GameClient()->m_aClients[ClientId].m_RenderPrev, &GameClient()->m_aClients[ClientId].m_RenderCur, &*aRenderInfo[ClientId], ClientId);
 	}
-	if(LocalClientId != -1 && IsPlayerInfoAvailable(LocalClientId))
+	if(in_range(LocalClientId, MAX_CLIENTS - 1) && aRenderInfo[LocalClientId])
 	{
 		const CGameClient::CClientData *pLocalClientData = &GameClient()->m_aClients[LocalClientId];
-		RenderHook(ScreenRect, &pLocalClientData->m_RenderPrev, &pLocalClientData->m_RenderCur, &aRenderInfo[LocalClientId], LocalClientId);
+		RenderHook(ScreenRect, &pLocalClientData->m_RenderPrev, &pLocalClientData->m_RenderCur, &*aRenderInfo[LocalClientId], LocalClientId);
 	}
 
 	// render spectating players
@@ -1279,9 +1288,10 @@ void CPlayers::OnRender()
 	// render everyone else's tee, then either our own or the tee we are spectating.
 	const int RenderLastId = (GameClient()->m_Snap.m_SpecInfo.m_SpectatorId != SPEC_FREEVIEW && GameClient()->m_Snap.m_SpecInfo.m_Active) ? GameClient()->m_Snap.m_SpecInfo.m_SpectatorId : LocalClientId;
 
-	for(int ClientId = 0; ClientId < MAX_CLIENTS; ClientId++)
+	for(int i = 0; i < NumActive; ++i)
 	{
-		if(ClientId == RenderLastId || !IsPlayerInfoAvailable(ClientId))
+		const int ClientId = aActive[i];
+		if(ClientId == RenderLastId)
 		{
 			continue;
 		}
@@ -1296,37 +1306,34 @@ void CPlayers::OnRender()
 				       (g_Config.m_TcUnpredOthersInFreeze && Client()->m_IsLocalFrozen);
 		if(g_Config.m_TcShowOthersGhosts && !HideGhost && !GameClient()->m_Snap.m_SpecInfo.m_Active && Client()->State() != IClient::STATE_DEMOPLAYBACK)
 		{
-			RenderPlayer(ScreenRect, &GameClient()->m_aClients[ClientId].m_RenderPrev, &GameClient()->m_aClients[ClientId].m_RenderCur, &aRenderInfo[ClientId], ClientId, 0.0f, true);
+			RenderPlayer(ScreenRect, &GameClient()->m_aClients[ClientId].m_RenderPrev, &GameClient()->m_aClients[ClientId].m_RenderCur, &*aRenderInfo[ClientId], ClientId, 0.0f, true);
 		}
-		RenderPlayer(ScreenRect, &GameClient()->m_aClients[ClientId].m_RenderPrev, &GameClient()->m_aClients[ClientId].m_RenderCur, &aRenderInfo[ClientId], ClientId);
+		RenderPlayer(ScreenRect, &GameClient()->m_aClients[ClientId].m_RenderPrev, &GameClient()->m_aClients[ClientId].m_RenderCur, &*aRenderInfo[ClientId], ClientId);
 	}
-	if(RenderLastId != -1 && IsPlayerInfoAvailable(RenderLastId))
+	if(in_range(RenderLastId, MAX_CLIENTS - 1) && aRenderInfo[RenderLastId])
 	{
 		const CGameClient::CClientData *pClientData = &GameClient()->m_aClients[RenderLastId];
 		RenderHookCollLine(ScreenRect, &pClientData->m_RenderPrev, &pClientData->m_RenderCur, RenderLastId);
-		RenderPlayer(ScreenRect, &pClientData->m_RenderPrev, &pClientData->m_RenderCur, &aRenderInfo[RenderLastId], RenderLastId);
+		RenderPlayer(ScreenRect, &pClientData->m_RenderPrev, &pClientData->m_RenderCur, &*aRenderInfo[RenderLastId], RenderLastId);
 	}
-	RenderImpact();
+	if(g_Config.m_TcImpact)
+		RenderImpact();
 }
 
 int &CPlayers::WeaponScalePercent(int Weapon)
 {
-	int *apSizes[] = {&g_Config.m_TcHammerSize, &g_Config.m_TcGunSize, &g_Config.m_TcShotgunSize,
+	static int *const apSizes[] = {&g_Config.m_TcHammerSize, &g_Config.m_TcGunSize, &g_Config.m_TcShotgunSize,
 		&g_Config.m_TcGrenadeSize, &g_Config.m_TcLaserSize, &g_Config.m_TcNinjaSize};
 	static_assert(std::size(apSizes) == NUM_WEAPONS);
 	return *apSizes[std::clamp(Weapon, 0, NUM_WEAPONS - 1)];
 }
 
-void CPlayers::WeaponPreview(int Weapon, vec2 Pos, float Size)
+void CPlayers::WeaponPreview(int Weapon, vec2 Pos, const CTeeRenderInfo &Tee)
 {
 	if(!in_range(Weapon, NUM_WEAPONS - 1))
 		return;
-	CTeeRenderInfo Tee;
-	Tee.Apply(GameClient()->m_Skins.Find(g_Config.m_ClPlayerSkin));
-	Tee.ApplyColors(g_Config.m_ClPlayerUseCustomColor, g_Config.m_ClPlayerColorBody, g_Config.m_ClPlayerColorFeet);
-	Tee.m_Size = Size;
 	const auto &Spec = g_pData->m_Weapons.m_aId[Weapon];
-	const float Unit = Size / 64.0f;
+	const float Unit = Tee.m_Size / 64.0f;
 	const float Scale = Unit * WeaponScalePercent(Weapon) / 100.0f;
 	const bool Melee = Weapon == WEAPON_HAMMER || Weapon == WEAPON_NINJA;
 	const float Offset = Melee ? 24.f : Spec.m_Offsetx;
@@ -1354,40 +1361,46 @@ void CPlayers::WeaponPreview(int Weapon, vec2 Pos, float Size)
 
 void CPlayers::ImpactMarker(int Weapon, vec2 Pos, bool Preview)
 {
-	struct SPoint
-	{
-		int m_Weapon, m_Enabled, m_Size, m_Alpha;
-		unsigned m_Color;
-	};
-	const SPoint aPoints[] = {
-		{WEAPON_LASER, g_Config.m_TcImpactLaser, g_Config.m_TcImpactLaserSize, g_Config.m_TcImpactLaserAlpha, g_Config.m_TcImpactLaserColor},
-		{WEAPON_SHOTGUN, g_Config.m_TcImpactShotgun, g_Config.m_TcImpactShotgunSize, g_Config.m_TcImpactShotgunAlpha, g_Config.m_TcImpactShotgunColor},
-		{WEAPON_GRENADE, g_Config.m_TcImpactGrenade, g_Config.m_TcImpactGrenadeSize, g_Config.m_TcImpactGrenadeAlpha, g_Config.m_TcImpactGrenadeColor}};
+	const bool Blast = Weapon == WEAPON_GRENADE && g_Config.m_TcImpactBlast && g_Config.m_TcImpactBlastAlpha > 0;
+	const bool Laser = Weapon == WEAPON_LASER;
+	const bool Shotgun = Weapon == WEAPON_SHOTGUN;
+	const int Alpha = Laser ? g_Config.m_TcImpactLaserAlpha : Shotgun ? g_Config.m_TcImpactShotgunAlpha : g_Config.m_TcImpactGrenadeAlpha;
+	const bool Point = Alpha > 0 && (Laser ? g_Config.m_TcImpactLaser : Shotgun ? g_Config.m_TcImpactShotgun : g_Config.m_TcImpactGrenade);
+	if(!Point && !Blast)
+		return;
 	Graphics()->TextureClear();
 	Graphics()->QuadsBegin();
-	if(Weapon == WEAPON_GRENADE && g_Config.m_TcImpactBlast && g_Config.m_TcImpactBlastAlpha > 0)
+	if(Blast)
 	{
 		Graphics()->SetColor(color_cast<ColorRGBA>(ColorHSLA(g_Config.m_TcImpactBlastColor)).WithAlpha(g_Config.m_TcImpactBlastAlpha / 100.f));
 		// Same outer radius as CGameWorld::CreateExplosion.
 		const float Radius = Preview ? 23.f : 135.f;
 		const float Half = g_Config.m_TcImpactBlastSize * 0.5f;
-		vec2 Prev(1, 0);
-		for(int i = 1; i <= 80; ++i)
+		static const auto s_aCircle = [] {
+			std::array<vec2, 81> aCircle;
+			for(int i = 0; i <= 80; ++i)
+				aCircle[i] = direction(i * pi / 40);
+			return aCircle;
+		}();
+		IGraphics::CFreeformItem aRing[80];
+		vec2 Inner = Pos + s_aCircle[0] * (Radius - Half);
+		vec2 Outer = Pos + s_aCircle[0] * (Radius + Half);
+		for(int i = 0; i < 80; ++i)
 		{
-			const vec2 Next = direction(i * pi / 40);
-			const IGraphics::CFreeformItem Segment(Pos + Prev * (Radius - Half), Pos + Prev * (Radius + Half),
-				Pos + Next * (Radius - Half), Pos + Next * (Radius + Half));
-			Graphics()->QuadsDrawFreeform(&Segment, 1);
-			Prev = Next;
+			const vec2 NextInner = Pos + s_aCircle[i + 1] * (Radius - Half);
+			const vec2 NextOuter = Pos + s_aCircle[i + 1] * (Radius + Half);
+			aRing[i] = {Inner, Outer, NextInner, NextOuter};
+			Inner = NextInner;
+			Outer = NextOuter;
 		}
+		Graphics()->QuadsDrawFreeform(aRing, std::size(aRing));
 	}
-	for(const auto &Point : aPoints)
+	if(Point)
 	{
-		if(Point.m_Weapon == Weapon && Point.m_Enabled && Point.m_Alpha > 0)
-		{
-			Graphics()->SetColor(color_cast<ColorRGBA>(ColorHSLA(Point.m_Color)).WithAlpha(Point.m_Alpha / 100.f));
-			Graphics()->DrawCircle(Pos.x, Pos.y, Point.m_Size, 32);
-		}
+		const unsigned Color = Laser ? g_Config.m_TcImpactLaserColor : Shotgun ? g_Config.m_TcImpactShotgunColor : g_Config.m_TcImpactGrenadeColor;
+		const int Size = Laser ? g_Config.m_TcImpactLaserSize : Shotgun ? g_Config.m_TcImpactShotgunSize : g_Config.m_TcImpactGrenadeSize;
+		Graphics()->SetColor(color_cast<ColorRGBA>(ColorHSLA(Color)).WithAlpha(Alpha / 100.f));
+		Graphics()->DrawCircle(Pos.x, Pos.y, Size, 32);
 	}
 	Graphics()->QuadsEnd();
 	Graphics()->SetColor(1, 1, 1, 1);
@@ -1396,14 +1409,14 @@ void CPlayers::ImpactMarker(int Weapon, vec2 Pos, bool Preview)
 void CPlayers::RenderImpact()
 {
 	const auto &Snap = GameClient()->m_Snap;
-	if(!g_Config.m_TcImpact || Client()->State() != IClient::STATE_ONLINE || Snap.m_SpecInfo.m_Active ||
+	if(Client()->State() != IClient::STATE_ONLINE || Snap.m_SpecInfo.m_Active ||
 		!Snap.m_pLocalCharacter || !in_range(Snap.m_LocalClientId, MAX_CLIENTS - 1))
 		return;
 	const auto &Local = GameClient()->m_aClients[Snap.m_LocalClientId];
 	const int Weapon = Local.m_RenderCur.m_Weapon;
-	if(!((Weapon == WEAPON_LASER && g_Config.m_TcImpactLaser) ||
-		(Weapon == WEAPON_SHOTGUN && g_Config.m_TcImpactShotgun) ||
-		(Weapon == WEAPON_GRENADE && (g_Config.m_TcImpactGrenade || g_Config.m_TcImpactBlast))))
+	if(!((Weapon == WEAPON_LASER && g_Config.m_TcImpactLaser && g_Config.m_TcImpactLaserAlpha) ||
+		(Weapon == WEAPON_SHOTGUN && g_Config.m_TcImpactShotgun && g_Config.m_TcImpactShotgunAlpha) ||
+		(Weapon == WEAPON_GRENADE && ((g_Config.m_TcImpactGrenade && g_Config.m_TcImpactGrenadeAlpha) || (g_Config.m_TcImpactBlast && g_Config.m_TcImpactBlastAlpha)))))
 		return;
 
 	const auto &Tune = GameClient()->m_aTuning[g_Config.m_ClDummy];
@@ -1415,11 +1428,35 @@ void CPlayers::RenderImpact()
 	const int MaxDistance = g_Config.m_ClDyncam ? g_Config.m_ClDyncamMaxDistance : g_Config.m_ClMouseMaxDistance;
 	if(g_Config.m_TcScaleMouseDistance && MaxDistance > 5 && MaxDistance < 1000)
 		Target *= 1000.f / MaxDistance;
-	vec2 Dir = normalize(vec2((int)Target.x, (int)Target.y));
-	if(Dir == vec2(0, 0))
-		Dir = vec2(1, 0);
-	// FireWeapon uses the firing tick position, without adding tee velocity.
-	vec2 Pos = Local.m_IsPredictedLocal ? Local.m_Predicted.m_Pos : Local.m_RenderPos;
+	Target = vec2((int)Target.x, (int)Target.y);
+	// The map is static until OnReset. Never reuse a trace across changes to
+	// the firing position, integer aim or server physics, even within one tick.
+	const vec2 Start = Local.m_IsPredictedLocal ? Local.m_Predicted.m_Pos : Local.m_RenderPos;
+	auto &Cache = m_Impact;
+	const int Rate = Client()->GameTickSpeed();
+	if(Cache.m_Weapon != Weapon || Cache.m_Start != Start || Cache.m_Target != Target ||
+		Cache.m_Speed != Tune.m_GrenadeSpeed || Cache.m_Curvature != Tune.m_GrenadeCurvature ||
+		Cache.m_Lifetime != Tune.m_GrenadeLifetime || Cache.m_Reach != Tune.m_LaserReach ||
+		Cache.m_BounceCost != Tune.m_LaserBounceCost || Cache.m_Bounces != Tune.m_LaserBounceNum ||
+		Cache.m_Rate != Rate || Cache.m_OldTeleport != g_Config.m_SvOldTeleportWeapons)
+	{
+		Cache = {Weapon, Start, Target, Start, Tune.m_GrenadeSpeed, Tune.m_GrenadeCurvature,
+			Tune.m_GrenadeLifetime, Tune.m_LaserReach, Tune.m_LaserBounceCost, Tune.m_LaserBounceNum,
+			Rate, g_Config.m_SvOldTeleportWeapons, false};
+		Cache.m_Visible = TraceImpact(Weapon, Cache.m_End, Target == vec2(0, 0) ? vec2(1, 0) : normalize(Target));
+	}
+	if(Cache.m_Visible)
+	{
+		auto Screen = Graphics()->GetScreen();
+		Screen.Expand(Weapon == WEAPON_GRENADE && g_Config.m_TcImpactBlast ? 139.f : 17.f);
+		if(Screen.Inside(Cache.m_End))
+			ImpactMarker(Weapon, Cache.m_End, false);
+	}
+}
+
+bool CPlayers::TraceImpact(int Weapon, vec2 &Pos, vec2 Dir)
+{
+	const auto &Tune = GameClient()->m_aTuning[g_Config.m_ClDummy];
 	if(Weapon == WEAPON_GRENADE)
 	{
 		vec2 Start = Pos + Dir * (CCharacterCore::PhysicalSize() * 0.75f);
@@ -1445,7 +1482,7 @@ void CPlayers::RenderImpact()
 				{
 					const auto &vOuts = Collision()->TeleOuts(Tele - 1);
 					if(vOuts.size() != 1)
-						return;
+						return false;
 					Start = Pos = vOuts.front();
 					StartTick = Tick;
 				}
@@ -1481,14 +1518,14 @@ void CPlayers::RenderImpact()
 			{
 				const auto &vOuts = Collision()->TeleOuts(Tele - 1);
 				if(vOuts.size() != 1)
-					return; // Random exits cannot be predicted locally.
+					return false; // Random exits cannot be predicted locally.
 				Pos = vOuts.front();
 			}
 			else if(++Bounces > (int)Tune.m_LaserBounceNum)
 				break;
 		}
 	}
-	ImpactMarker(Weapon, Pos, false);
+	return true;
 }
 
 namespace
@@ -1509,6 +1546,8 @@ float MorphEase(float T, float Begin, float End)
 void CPlayers::OnReset()
 {
 	m_Spider = {};
+	m_Impact = {};
+	m_MorphActive = false;
 	for(auto &Morph : m_aMorphs)
 		Morph = {};
 	m_HideLocalTee = false;
@@ -1516,6 +1555,7 @@ void CPlayers::OnReset()
 
 void CPlayers::StartMorphSpawn(vec2 Position)
 {
+	m_MorphActive = true;
 	auto *pNext = &m_aMorphs[0];
 	for(auto &Morph : m_aMorphs)
 	{
@@ -1529,18 +1569,21 @@ void CPlayers::StartMorphSpawn(vec2 Position)
 void CPlayers::UpdateMorphSpawn()
 {
 	m_HideLocalTee = false;
+	m_MorphActive = false;
+	const auto Now = time_get();
 	const auto &Snap = GameClient()->m_Snap;
 	for(auto &Morph : m_aMorphs)
 	{
 		if(!Morph.m_Start)
 			continue;
-		Morph.m_Progress = (time_get() - Morph.m_Start) * 1000.0f / time_freq() / Morph.m_DurationMs;
+		Morph.m_Progress = (Now - Morph.m_Start) * 1000.0f / time_freq() / Morph.m_DurationMs;
 		if(!g_Config.m_TcMorphSpawn || Client()->State() != IClient::STATE_ONLINE || Morph.m_Progress >= 1.0f)
 		{
 			Morph.m_Start = 0;
 			continue;
 		}
 
+		m_MorphActive = true;
 		// Only the draw order changes on exit. Never attach the shell to the tee
 		// or hide the tee again if it moves back across the original spawn.
 		if(Snap.m_SpecInfo.m_Active || Snap.m_LocalClientId != Morph.m_ClientId ||
@@ -1555,6 +1598,8 @@ void CPlayers::UpdateMorphSpawn()
 
 void CPlayers::RenderMorphSpawn()
 {
+	if(!m_MorphActive)
+		return;
 	// The occupied shell goes above the death particles. Vacated shells were
 	// already drawn in world space before the player and hook pass.
 	for(const auto &Morph : m_aMorphs)

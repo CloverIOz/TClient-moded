@@ -22,11 +22,6 @@ void CMod::OnRender()
 	if(Client()->State() != IClient::STATE_ONLINE && Client()->State() != IClient::STATE_DEMOPLAYBACK)
 		return;
 
-	CScreenRect ScreenRect = Graphics()->GetScreen();
-	ScreenRect.Expand(64.0f);
-
-	Graphics()->TextureClear();
-
 	// Mod Weapon
 	if(Client()->State() == IClient::STATE_ONLINE && m_ModWeaponActiveId >= 0 && m_ModWeaponActiveTimeLeft > 0.0f)
 	{
@@ -98,6 +93,9 @@ void CMod::OnRender()
 	// Hitboxes
 	if(g_Config.m_TcShowPlayerHitBoxes > 0)
 	{
+		CScreenRect ScreenRect = Graphics()->GetScreen();
+		ScreenRect.Expand(64.0f);
+		Graphics()->TextureClear();
 		auto RenderHitbox = [&](vec2 Position, float Alpha) {
 			if(Alpha <= 0.0f)
 				return;

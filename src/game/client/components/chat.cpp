@@ -113,12 +113,8 @@ void CChat::InvalidateLine(CLine &Line)
 
 void CChat::RebuildChat()
 {
-	for(auto &Line : m_aLines)
-	{
-		if(!Line.m_Initialized)
-			continue;
-		InvalidateLine(Line);
-	}
+	for(int i = 0; i < m_LineCount; ++i)
+		InvalidateLine(m_aLines[(m_CurrentLine + MAX_LINES - i) % MAX_LINES]);
 }
 
 void CChat::TrimHistory()
@@ -135,10 +131,9 @@ void CChat::TrimHistory()
 
 void CChat::ClearLines()
 {
+	for(int i = 0; i < m_LineCount; ++i)
+		m_aLines[(m_CurrentLine + MAX_LINES - i) % MAX_LINES].Reset(*this);
 	m_LineCount = m_HistoryOffset = 0;
-	for(auto &Line : m_aLines)
-		if(Line.m_Initialized)
-			Line.Reset(*this);
 	m_PrevScoreBoardShowed = false;
 	m_PrevShowChat = false;
 }
@@ -279,7 +274,13 @@ bool CChat::OnInput(const IInput::CEvent &Event)
 		if(g_Config.m_TcSessionChat && (Event.m_Key == KEY_MOUSE_WHEEL_UP || Event.m_Key == KEY_MOUSE_WHEEL_DOWN))
 		{
 			const int Step = Event.m_Key == KEY_MOUSE_WHEEL_UP ? 3 : -3;
-			m_HistoryOffset = std::clamp(m_HistoryOffset + Step, 0, std::max(0, m_LineCount - 1));
+			const int Previous = m_HistoryOffset;
+			m_HistoryOffset = std::clamp(Previous + Step, 0, std::max(0, m_LineCount - 1));
+			// Keep text, but release graphics that scroll out of the history window.
+			for(int i = Previous; i < m_HistoryOffset; ++i)
+				InvalidateLine(m_aLines[(m_CurrentLine + MAX_LINES - i) % MAX_LINES]);
+			for(int i = m_HistoryOffset + DEFAULT_LINES; i < std::min(m_LineCount, Previous + DEFAULT_LINES); ++i)
+				InvalidateLine(m_aLines[(m_CurrentLine + MAX_LINES - i) % MAX_LINES]);
 			return true;
 		}
 	}
@@ -578,6 +579,8 @@ void CChat::EnableMode(int Team)
 
 void CChat::DisableMode()
 {
+	for(int i = std::max((int)DEFAULT_LINES, m_HistoryOffset); i < std::min(m_LineCount, m_HistoryOffset + DEFAULT_LINES); ++i)
+		InvalidateLine(m_aLines[(m_CurrentLine + MAX_LINES - i) % MAX_LINES]);
 	m_HistoryOffset = 0;
 	if(m_Mode != MODE_NONE)
 	{
@@ -993,10 +996,8 @@ void CChat::OnPrepareLines(float y)
 
 	const bool IsScoreBoardOpen = GameClient()->m_Scoreboard.IsActive() && (Graphics()->ScreenAspect() > 1.7f); // only assume scoreboard when screen ratio is widescreen(something around 16:9)
 	const bool ShowLargeArea = m_Show || (m_Mode != MODE_NONE && g_Config.m_ClShowChat == 1) || g_Config.m_ClShowChat == 2;
-	// Opening chat changes the available height, not the line layout.
-	// Only the scoreboard changes wrapping. Invalidate hidden lines too.
-	if(IsScoreBoardOpen != m_PrevScoreBoardShowed)
-		RebuildChat();
+	// Lines remember which width their graphics were built for. Switching
+	// the scoreboard only needs to reflow messages that become visible.
 	m_PrevScoreBoardShowed = IsScoreBoardOpen;
 	m_PrevShowChat = ShowLargeArea;
 
@@ -1039,6 +1040,7 @@ void CChat::OnPrepareLines(float y)
 
 		TextRender()->DeleteTextContainer(Line.m_TextContainerIndex);
 		Graphics()->DeleteQuadContainer(Line.m_QuadContainerIndex);
+		Line.m_aYOffset[1 - OffsetType] = -1.0f;
 
 		char aClientId[16] = "";
 		if(g_Config.m_ClShowIds && Line.m_ClientId >= 0 && Line.m_aName[0] != '\0')
