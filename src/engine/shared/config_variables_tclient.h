@@ -276,6 +276,7 @@ MACRO_CONFIG_INT(TcShotgunSize, tc_shotgun_size, 100, 25, 200, CFGFLAG_CLIENT | 
 MACRO_CONFIG_INT(TcGrenadeSize, tc_grenade_size, 100, 25, 200, CFGFLAG_CLIENT | CFGFLAG_SAVE, "Grenade visual scale in percent")
 MACRO_CONFIG_INT(TcLaserSize, tc_laser_size, 100, 25, 200, CFGFLAG_CLIENT | CFGFLAG_SAVE, "Laser visual scale in percent")
 MACRO_CONFIG_INT(TcNinjaSize, tc_ninja_size, 100, 25, 200, CFGFLAG_CLIENT | CFGFLAG_SAVE, "Ninja visual scale in percent")
+MACRO_CONFIG_STR(TcFriendSectionOrder, tc_friend_section_order, 9, "01234567", CFGFLAG_CLIENT | CFGFLAG_SAVE, "Server browser friend section order")
 MACRO_CONFIG_INT(TcImpact, tc_impact, 0, 0, 1, CFGFLAG_CLIENT | CFGFLAG_SAVE, "Show predicted weapon impacts")
 MACRO_CONFIG_INT(TcImpactLaser, tc_impact_laser, 1, 0, 1, CFGFLAG_CLIENT | CFGFLAG_SAVE, "Show Laser marker")
 MACRO_CONFIG_COL(TcImpactLaserColor, tc_impact_laser_color, 0x83FF90, CFGFLAG_CLIENT | CFGFLAG_SAVE, "Laser marker color")

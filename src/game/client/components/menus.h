@@ -401,7 +401,8 @@ protected:
 		NUM_FRIEND_TYPES
 	};
 	std::vector<CFriendItem> m_avFriends[NUM_FRIEND_TYPES];
-	const CFriendItem *m_pRemoveFriend = nullptr;
+	CFriendItem m_RemoveFriend{"", ""};
+	int m_RemoveFriendType = -1;
 
 	// found in menus.cpp
 	void Render();

@@ -1569,7 +1569,7 @@ void CMenus::RenderServerbrowserFriends(CUIRect View)
 	List.HSplitTop(5.0f, nullptr, &List);
 	List.VSplitLeft(5.0f, nullptr, &List);
 
-	m_pRemoveFriend = nullptr;
+	bool ConfirmRemoval = false;
 	UpdateBrowserFriends();
 	const float ClipTop = List.y;
 	const float ClipBottom = List.y + List.h;
@@ -1584,17 +1584,57 @@ void CMenus::RenderServerbrowserFriends(CUIRect View)
 	ScrollParams.m_ForceShowScrollbar = true;
 	s_ScrollRegion.Begin(&List, &ScrollParams);
 
-	char aBuf[256];
-	for(size_t FriendType = 0; FriendType < NUM_FRIEND_TYPES; ++FriendType)
+	// Persist stable section IDs, independent of labels and expansion state.
+	auto &aOrder = g_Config.m_TcFriendSectionOrder;
+	static char s_aValidated[NUM_FRIEND_TYPES + 1] = "01234567";
+	static_assert(sizeof(aOrder) == sizeof(s_aValidated));
+	if(str_comp(aOrder, s_aValidated) != 0)
 	{
+		bool aSeen[NUM_FRIEND_TYPES] = {};
+		for(int i = 0; i < NUM_FRIEND_TYPES; ++i)
+		{
+			const int Id = aOrder[i] - '0';
+			if(Id < 0 || Id >= NUM_FRIEND_TYPES || aSeen[Id])
+			{
+				str_copy(aOrder, "01234567");
+				break;
+			}
+			aSeen[Id] = true;
+		}
+		str_copy(s_aValidated, aOrder);
+	}
+
+	static CButtonContainer s_aGrips[NUM_FRIEND_TYPES];
+	static float s_LineAlpha = 0.f;
+	float aEdges[NUM_FRIEND_TYPES + 1];
+	int DragIndex = -1;
+	bool Released = false;
+	char aBuf[256];
+	for(int Slot = 0; Slot < NUM_FRIEND_TYPES; ++Slot)
+	{
+		const int FriendType = aOrder[Slot] - '0';
+		aEdges[Slot] = List.y;
 		// header
 		CUIRect Header, GroupIcon, GroupLabel;
 		List.HSplitTop(ms_ListheaderHeight, &Header, &List);
 		s_ScrollRegion.AddRect(Header);
-		Header.Draw(ColorRGBA(1.0f, 1.0f, 1.0f, Ui()->HotItem() == &s_aListExtended[FriendType] ? 0.4f : 0.25f), IGraphics::CORNER_ALL, 5.0f);
-		Header.VSplitLeft(Header.h, &GroupIcon, &GroupLabel);
+		CUIRect Grip, Toggle;
+		Header.VSplitRight(Header.h, &Toggle, &Grip);
+		auto *pGrip = &s_aGrips[FriendType];
+		bool Clicked, Cancelled;
+		if(Ui()->DoDraggableButtonLogic(pGrip, 0, &Grip, &Clicked, &Cancelled) == 1 && !Cancelled)
+		{
+			DragIndex = Slot;
+			Released = Clicked;
+		}
+		const bool Hovered = Ui()->HotItem() == &s_aListExtended[FriendType] || Ui()->HotItem() == pGrip;
+		Header.Draw(DragIndex == Slot ? ColorRGBA(0.4f, 0.75f, 1.f, 0.55f) : ColorRGBA(1.f, 1.f, 1.f, Hovered ? 0.4f : 0.25f), IGraphics::CORNER_ALL, 5.f);
+		Toggle.VSplitLeft(Header.h, &GroupIcon, &GroupLabel);
 		GroupIcon.Margin(2.0f, &GroupIcon);
 		TextRender()->SetFontPreset(EFontPreset::ICON_FONT);
+		Ui()->DoLabel(&Grip, FontIcon::ELLIPSIS, FontSize, TEXTALIGN_MC);
+		if(Ui()->HotItem() == pGrip && !Ui()->MouseButton(0))
+			GameClient()->m_Tooltips.DoToolTip(pGrip, &Grip, "Перетащите, чтобы изменить порядок разделов");
 		TextRender()->TextColor(Ui()->HotItem() == &s_aListExtended[FriendType] ? TextRender()->DefaultTextColor() : ColorRGBA(0.6f, 0.6f, 0.6f, 1.0f));
 		Ui()->DoLabel(&GroupIcon, s_aListExtended[FriendType] ? FontIcon::SQUARE_MINUS : FontIcon::SQUARE_PLUS, GroupIcon.h * CUi::ms_FontmodHeight, TEXTALIGN_MC);
 		TextRender()->TextColor(TextRender()->DefaultTextColor());
@@ -1629,7 +1669,7 @@ void CMenus::RenderServerbrowserFriends(CUIRect View)
 			dbg_assert_failed("FriendType invalid");
 		}
 		Ui()->DoLabel(&GroupLabel, aBuf, FontSize, TEXTALIGN_ML);
-		if(Ui()->DoButtonLogic(&s_aListExtended[FriendType], 0, &Header, BUTTONFLAG_LEFT))
+		if(Ui()->DoButtonLogic(&s_aListExtended[FriendType], 0, &Toggle, BUTTONFLAG_LEFT))
 		{
 			s_aListExtended[FriendType] = !s_aListExtended[FriendType];
 		}
@@ -1672,6 +1712,32 @@ void CMenus::RenderServerbrowserFriends(CUIRect View)
 				Rect.Margin(2.0f, &Rect);
 
 				CUIRect RemoveButton, NameLabel, ClanLabel, InfoLabel;
+				Rect.HSplitTop(SingleLine ? Rect.h : 16.0f, &RemoveButton, nullptr);
+				RemoveButton.VSplitRight(13.0f, nullptr, &RemoveButton);
+				RemoveButton.HMargin((RemoveButton.h - RemoveButton.w) / 2.0f, &RemoveButton);
+				// remove button
+				if(Inside)
+				{
+					TextRender()->TextColor(Ui()->HotItem() == Friend.RemoveButtonId() ? TextRender()->DefaultTextColor() : ColorRGBA(0.4f, 0.4f, 0.4f, 1.0f));
+					TextRender()->SetFontPreset(EFontPreset::ICON_FONT);
+					TextRender()->SetRenderFlags(ETextRenderFlags::TEXT_RENDER_FLAG_ONLY_ADVANCE_WIDTH | ETextRenderFlags::TEXT_RENDER_FLAG_NO_X_BEARING | ETextRenderFlags::TEXT_RENDER_FLAG_NO_Y_BEARING | ETextRenderFlags::TEXT_RENDER_FLAG_NO_OVERSIZE);
+					Ui()->DoLabel(&RemoveButton, FontIcon::TRASH, RemoveButton.h * CUi::ms_FontmodHeight, TEXTALIGN_MC);
+					TextRender()->SetRenderFlags(0);
+					TextRender()->SetFontPreset(EFontPreset::DEFAULT_FONT);
+					TextRender()->TextColor(TextRender()->DefaultTextColor());
+					if(Ui()->DoButtonLogic(Friend.RemoveButtonId(), 0, &RemoveButton, BUTTONFLAG_LEFT))
+					{
+						// The server list may refresh while confirmation is open.
+						m_RemoveFriend = CFriendItem(FriendType == FRIEND_CLAN_ON ? "" : Friend.Name(), Friend.Clan());
+						m_RemoveFriendType = FriendType;
+						ConfirmRemoval = true;
+						ButtonResult = 0;
+					}
+					GameClient()->m_Tooltips.DoToolTip(Friend.RemoveButtonId(), &RemoveButton, FriendType == FRIEND_PIN ? "Открепить игрока" : "Удалить из этого списка");
+				}
+
+				if(Inside)
+					Rect.VSplitRight(15.f, &Rect, nullptr);
 				if(SingleLine)
 				{
 					CUIRect Icon;
@@ -1682,9 +1748,6 @@ void CMenus::RenderServerbrowserFriends(CUIRect View)
 					Ui()->DoLabel(&Rect, ClanGroup ? Friend.Clan() : Friend.Name(), FontSize, TEXTALIGN_ML);
 					continue;
 				}
-				Rect.HSplitTop(16.0f, &RemoveButton, nullptr);
-				RemoveButton.VSplitRight(13.0f, nullptr, &RemoveButton);
-				RemoveButton.HMargin((RemoveButton.h - RemoveButton.w) / 2.0f, &RemoveButton);
 				Rect.VSplitLeft(2.0f, nullptr, &Rect);
 
 				if(pServer)
@@ -1765,27 +1828,6 @@ void CMenus::RenderServerbrowserFriends(CUIRect View)
 					Ui()->DoLabel(&InfoLabel, aBuf, FontSize - 2.0f, TEXTALIGN_ML);
 				}
 
-				// remove button
-				if(Inside && FriendType >= FRIEND_PLAYER_ON)
-				{
-					TextRender()->TextColor(Ui()->HotItem() == Friend.RemoveButtonId() ? TextRender()->DefaultTextColor() : ColorRGBA(0.4f, 0.4f, 0.4f, 1.0f));
-					TextRender()->SetFontPreset(EFontPreset::ICON_FONT);
-					TextRender()->SetRenderFlags(ETextRenderFlags::TEXT_RENDER_FLAG_ONLY_ADVANCE_WIDTH | ETextRenderFlags::TEXT_RENDER_FLAG_NO_X_BEARING | ETextRenderFlags::TEXT_RENDER_FLAG_NO_Y_BEARING | ETextRenderFlags::TEXT_RENDER_FLAG_NO_OVERSIZE);
-					Ui()->DoLabel(&RemoveButton, FontIcon::TRASH, RemoveButton.h * CUi::ms_FontmodHeight, TEXTALIGN_MC);
-					TextRender()->SetRenderFlags(0);
-					TextRender()->SetFontPreset(EFontPreset::DEFAULT_FONT);
-					TextRender()->TextColor(TextRender()->DefaultTextColor());
-					if(Ui()->DoButtonLogic(Friend.RemoveButtonId(), 0, &RemoveButton, BUTTONFLAG_LEFT))
-					{
-						// The server list may refresh while confirmation is open.
-						static CFriendItem s_PendingRemoval("", "");
-						s_PendingRemoval = CFriendItem(FriendType == FRIEND_CLAN_ON ? "" : Friend.Name(), Friend.Clan());
-						m_pRemoveFriend = &s_PendingRemoval;
-						ButtonResult = 0;
-					}
-					GameClient()->m_Tooltips.DoToolTip(Friend.RemoveButtonId(), &RemoveButton, FriendType != FRIEND_CLAN_ON && Friend.FriendState() == IFriends::FRIEND_PLAYER ? Localize("Click to remove this player from your friends list.") : Localize("Click to remove this clan from your friends list."));
-				}
-
 				// handle click and double click on item
 				if(ButtonResult && pServer)
 				{
@@ -1825,15 +1867,49 @@ void CMenus::RenderServerbrowserFriends(CUIRect View)
 			s_ScrollRegion.AddRect(Space);
 		}
 	}
+	aEdges[NUM_FRIEND_TYPES] = List.y;
+	if(DragIndex >= 0 && Ui()->MouseX() >= List.x && Ui()->MouseX() <= List.x + List.w &&
+		Ui()->MouseY() >= ClipTop && Ui()->MouseY() <= ClipBottom)
+	{
+		if(!Released)
+			s_ScrollRegion.DoEdgeScrolling();
+
+		// Choose the nearest boundary using actual heights, including expanded rows.
+		int Insert = 0;
+		while(Insert < NUM_FRIEND_TYPES && Ui()->MouseY() > (aEdges[Insert] + aEdges[Insert + 1]) * 0.5f)
+			++Insert;
+		s_LineAlpha = std::min(1.f, s_LineAlpha + Client()->RenderFrameTime() * 10.f);
+		const float Y = std::clamp(aEdges[Insert] - 1.f, ClipTop, ClipBottom - 2.f);
+		CUIRect Line{List.x, Y, List.w, 2.f};
+		Line.Draw(ColorRGBA(0.4f, 0.85f, 1.f, s_LineAlpha), IGraphics::CORNER_ALL, 1.f);
+
+		if(Released)
+		{
+			if(Insert < DragIndex)
+				std::rotate(aOrder + Insert, aOrder + DragIndex, aOrder + DragIndex + 1);
+			else if(Insert > DragIndex + 1)
+				std::rotate(aOrder + DragIndex, aOrder + DragIndex + 1, aOrder + Insert);
+		}
+	}
+	else
+		s_LineAlpha = 0.f;
 	s_ScrollRegion.End();
 
-	if(m_pRemoveFriend != nullptr)
+	if(ConfirmRemoval)
 	{
 		char aMessage[256];
-		str_format(aMessage, sizeof(aMessage),
-			m_pRemoveFriend->FriendState() == IFriends::FRIEND_PLAYER ? Localize("Are you sure that you want to remove the player '%s' from your friends list?") : Localize("Are you sure that you want to remove the clan '%s' from your friends list?"),
-			m_pRemoveFriend->FriendState() == IFriends::FRIEND_PLAYER ? m_pRemoveFriend->Name() : m_pRemoveFriend->Clan());
-		PopupConfirm(Localize("Remove friend"), aMessage, Localize("Yes"), Localize("No"), &CMenus::PopupConfirmRemoveFriend);
+		if(m_RemoveFriendType < FRIEND_PLAYER_ON)
+		{
+			static const char *const s_apActions[FRIEND_PLAYER_ON] = {
+				"Открепить игрока", "Убрать из тиммейтов", "Убрать из противников",
+				"Убрать из кланов-союзников", "Убрать из вражеских кланов"};
+			str_format(aMessage, sizeof(aMessage), "%s «%s»?", s_apActions[m_RemoveFriendType], m_RemoveFriend.Name()[0] ? m_RemoveFriend.Name() : m_RemoveFriend.Clan());
+		}
+		else
+			str_format(aMessage, sizeof(aMessage),
+				m_RemoveFriend.FriendState() == IFriends::FRIEND_PLAYER ? Localize("Are you sure that you want to remove the player '%s' from your friends list?") : Localize("Are you sure that you want to remove the clan '%s' from your friends list?"),
+				m_RemoveFriend.FriendState() == IFriends::FRIEND_PLAYER ? m_RemoveFriend.Name() : m_RemoveFriend.Clan());
+		PopupConfirm(m_RemoveFriendType < FRIEND_PLAYER_ON ? "Удаление из списка" : Localize("Remove friend"), aMessage, Localize("Yes"), Localize("No"), &CMenus::PopupConfirmRemoveFriend);
 	}
 
 	// Add to the same lists used by the scoreboard and console.
@@ -1937,12 +2013,26 @@ void CMenus::FriendlistOnUpdate()
 
 void CMenus::PopupConfirmRemoveFriend()
 {
-	if(!m_pRemoveFriend)
-		return;
-	GameClient()->Friends()->RemoveFriend(m_pRemoveFriend->FriendState() == IFriends::FRIEND_PLAYER ? m_pRemoveFriend->Name() : "", m_pRemoveFriend->Clan());
-	FriendlistOnUpdate();
-	Client()->ServerBrowserUpdate();
-	m_pRemoveFriend = nullptr;
+	const int Type = m_RemoveFriendType;
+	m_RemoveFriendType = -1;
+	if(Type == FRIEND_PIN)
+		GameClient()->m_Scoreboard.SetPinned(m_RemoveFriend.Name(), false);
+	else if(Type >= FRIEND_TEAM && Type <= FRIEND_ENEMY_CLAN)
+	{
+		auto &Wars = GameClient()->m_WarList;
+		const bool Team = Type == FRIEND_TEAM || Type == FRIEND_TEAM_CLAN;
+		const bool Clan = Type == FRIEND_TEAM_CLAN || Type == FRIEND_ENEMY_CLAN;
+		const char *pType = Wars.m_WarTypes[Team ? 2 : 1]->m_aWarName;
+		// One visible row can represent multiple entries in this group.
+		while(auto *pEntry = Wars.FindWarEntry(Clan ? "" : m_RemoveFriend.Name(), Clan ? m_RemoveFriend.Clan() : "", pType))
+			Wars.RemoveWarEntry(pEntry);
+	}
+	else if(Type >= FRIEND_PLAYER_ON && Type <= FRIEND_OFF)
+	{
+		GameClient()->Friends()->RemoveFriend(m_RemoveFriend.Name(), m_RemoveFriend.Clan());
+		FriendlistOnUpdate();
+		Client()->ServerBrowserUpdate();
+	}
 }
 
 enum
