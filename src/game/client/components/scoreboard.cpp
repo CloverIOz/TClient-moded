@@ -133,27 +133,33 @@ void CScoreboard::OnInit()
 
 void CScoreboard::OnReset()
 {
+	if(m_OpenProgress > 0 || m_NextCleanup < MAX_CLIENTS)
+		ResetTexts();
 	m_Active = false;
 	m_MouseUnlocked = false;
 	m_LastMousePos = std::nullopt;
 	m_OpenProgress = 0.0f;
 }
 
+void CScoreboard::ResetPlayerTexts(CPlayerElement &Player)
+{
+	Player.m_Score.Reset(TextRender());
+	Player.m_ScoreMillis.Reset(TextRender());
+	Player.m_Name.Reset(TextRender());
+	Player.m_MuteMark.Reset(TextRender());
+	Player.m_FriendMark.Reset(TextRender());
+	Player.m_PinMark.Reset(TextRender());
+	Player.m_Points.Reset(TextRender());
+	Player.m_ReadyMark.Reset(TextRender());
+	Player.m_Clan.Reset(TextRender());
+	Player.m_Ping.Reset(TextRender());
+}
+
 void CScoreboard::ResetTexts()
 {
-	for(CPlayerElement &Player : m_aPlayers)
-	{
-		Player.m_Score.Reset(TextRender());
-		Player.m_ScoreMillis.Reset(TextRender());
-		Player.m_Name.Reset(TextRender());
-		Player.m_MuteMark.Reset(TextRender());
-		Player.m_FriendMark.Reset(TextRender());
-		Player.m_PinMark.Reset(TextRender());
-		Player.m_Points.Reset(TextRender());
-		Player.m_ReadyMark.Reset(TextRender());
-		Player.m_Clan.Reset(TextRender());
-		Player.m_Ping.Reset(TextRender());
-	}
+	m_NextCleanup = MAX_CLIENTS;
+	for(auto &Player : m_aPlayers)
+		ResetPlayerTexts(Player);
 	m_TitleScore.Reset(TextRender());
 	m_TitleScoreMillis.Reset(TextRender());
 	m_HeadlineScore.Reset(TextRender());
@@ -991,7 +997,18 @@ void CScoreboard::OnRender()
 
 	if(!IsActive())
 	{
-		m_OpenProgress = 0.0f;
+		if(m_OpenProgress > 0.0f)
+		{
+			m_OpenProgress = 0.0f;
+			m_CleanupAfter = time_get() + 3 * time_freq();
+			m_NextCleanup = 0;
+		}
+		// Keep quick Tab taps cheap, then retire at most two rows per frame.
+		if(m_NextCleanup < MAX_CLIENTS && time_get() >= m_CleanupAfter)
+		{
+			for(int i = 0; i < 2 && m_NextCleanup < MAX_CLIENTS; ++i)
+				ResetPlayerTexts(m_aPlayers[m_NextCleanup++]);
+		}
 		// lock mouse if scoreboard was opened by being dead or game pause
 		if(m_MouseUnlocked)
 		{

@@ -108,10 +108,14 @@ void CSkins::CSkinContainer::RequestLoad()
 	{
 		if(m_UsageEntryIterator.has_value())
 		{
-			m_pSkins->m_SkinsUsageList.erase(m_UsageEntryIterator.value());
+			auto &Usage = m_pSkins->m_SkinsUsageList;
+			Usage.splice(Usage.begin(), Usage, *m_UsageEntryIterator);
 		}
-		m_pSkins->m_SkinsUsageList.emplace_front(Name());
-		m_UsageEntryIterator = m_pSkins->m_SkinsUsageList.begin();
+		else
+		{
+			m_pSkins->m_SkinsUsageList.emplace_front(Name());
+			m_UsageEntryIterator = m_pSkins->m_SkinsUsageList.begin();
+		}
 	}
 }
 
@@ -541,22 +545,20 @@ void CSkins::OnUpdate()
 	CSkinLoadingStats Stats = LoadingStats();
 	UpdateUnloadSkins(Stats);
 	UpdateStartLoading(Stats);
-	UpdateFinishLoading(Stats, StartTime, MaxTime);
+	// The polling interval is not a frame budget. Yield between uploads.
+	UpdateFinishLoading(Stats, StartTime, 2ms);
 }
 
 void CSkins::UpdateUnloadSkins(CSkinLoadingStats &Stats)
 {
-	if(Stats.m_NumPending + Stats.m_NumLoaded + Stats.m_NumLoading <= (size_t)g_Config.m_ClSkinsLoadedMax)
+	// Oldest first. SetState unlinks the current node, so retain the
+	// successor (the reverse iterator base) when erasing.
+	const auto UnloadStart = time_get_nanoseconds();
+	const size_t Limit = g_Config.m_ClSkinsLoadedMax;
+	auto It = m_SkinsUsageList.rbegin();
+	for(int Checked = 0; Checked < 8 && It != m_SkinsUsageList.rend(); ++Checked)
 	{
-		return;
-	}
-
-	const std::chrono::nanoseconds UnloadStart = time_get_nanoseconds();
-	size_t NumToUnload = std::min(Stats.m_NumPending + Stats.m_NumLoaded + Stats.m_NumLoading - (size_t)g_Config.m_ClSkinsLoadedMax, (size_t)16);
-	const size_t MaxSkipped = m_SkinsUsageList.size() / 8;
-	size_t NumSkipped = 0;
-	for(auto It = m_SkinsUsageList.rbegin(); It != m_SkinsUsageList.rend() && NumToUnload != 0 && NumSkipped < MaxSkipped; ++It)
-	{
+		const bool Pressure = Stats.m_NumPending + Stats.m_NumLoaded + Stats.m_NumLoading > Limit;
 		auto SkinIt = m_Skins.find(*It);
 		dbg_assert(SkinIt != m_Skins.end(), "m_SkinsUsageList contains skin not in m_Skins");
 		auto &pSkinContainer = SkinIt->second;
@@ -565,13 +567,15 @@ void CSkins::UpdateUnloadSkins(CSkinLoadingStats &Stats)
 			pSkinContainer->m_State != CSkinContainer::EState::LOADED)
 		{
 			dbg_assert(pSkinContainer->m_State == CSkinContainer::EState::LOADING, "m_SkinsUsageList contains skin which is not PENDING, LOADING or LOADED");
-			NumSkipped++;
+			++It;
 			continue;
 		}
 		const std::chrono::nanoseconds TimeUnused = UnloadStart - pSkinContainer->m_LastLoadRequest.value();
+		if(!Pressure && TimeUnused < 45s)
+			break;
 		if(TimeUnused < (pSkinContainer->m_State == CSkinContainer::EState::LOADED ? MIN_UNLOAD_TIME_LOADED : MIN_UNLOAD_TIME_PENDING))
 		{
-			NumSkipped++;
+			++It;
 			continue;
 		}
 		if(pSkinContainer->m_State == CSkinContainer::EState::LOADED)
@@ -587,7 +591,8 @@ void CSkins::UpdateUnloadSkins(CSkinLoadingStats &Stats)
 		}
 		Stats.m_NumUnloaded++;
 		pSkinContainer->SetState(CSkinContainer::EState::UNLOADED);
-		NumToUnload--;
+		if(!Pressure || time_get_nanoseconds() - UnloadStart >= 1ms)
+			break;
 	}
 }
 

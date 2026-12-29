@@ -56,14 +56,23 @@ class CChat : public CComponent
 		STextContainerIndex m_TextContainerIndex;
 		int m_QuadContainerIndex;
 
+		// An archived appearance does not participate in skin loading or refresh.
+		std::unique_ptr<CManagedTeeRenderInfo> m_pAuthor;
 		std::shared_ptr<CManagedTeeRenderInfo> m_pManagedTeeRenderInfo;
+		int64_t m_LastDraw = 0;
 
 		float m_TextYOffset;
 
 		int m_TimesRepeated;
 	};
 
+	// At minimum font size the chat viewport can hold at most 250 lines.
+	static constexpr int CACHE_SIZE = 256;
+	CLine *m_apCachedLines[CACHE_SIZE] = {};
+	int m_CleanupSlot = 0;
+	int m_CachedCount = 0;
 	void InvalidateLine(CLine &Line);
+	void ExpireGraphics();
 	int64_t m_OpenedAt = 0;
 	char m_aPreviousInput[MAX_CHAT_LENGTH] = {};
 	int64_t m_aTypedAt[MAX_CHAT_LENGTH] = {};
@@ -187,6 +196,9 @@ public:
 	void UnregisterCommand(const char *pName);
 	void Echo(const char *pString);
 
+	int LineCount() const { return m_LineCount; }
+	int CachedCount() const { return m_CachedCount; }
+	void OnReset() override;
 	void OnWindowResize() override;
 	void OnConsoleInit() override;
 	void OnStateChange(int NewState, int OldState) override;

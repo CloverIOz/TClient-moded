@@ -218,6 +218,21 @@ void CGameClient::OnConsoleInit()
 	}
 
 	// add basic console commands
+	Console()->Register("tc_perf", "", CFGFLAG_CLIENT | CFGFLAG_STORE, [](IConsole::IResult *, void *pUser) {
+		auto *pGame = static_cast<CGameClient *>(pUser);
+		auto *pGraphics = pGame->Graphics();
+		if(!pGraphics)
+			return;
+		const auto Skins = pGame->m_Skins.LoadingStats();
+		char aBuf[384];
+		str_format(aBuf, sizeof(aBuf), "frame=%.2fms chat=%d cached=%d managed=%d skins=%d loading=%d particles=%d points=%d textures=%dKiB buffers=%dKiB streamed=%dKiB staging=%dKiB",
+			pGame->Client()->RenderFrameTime() * 1000.f, pGame->m_Chat.LineCount(), pGame->m_Chat.CachedCount(),
+			(int)pGame->m_vpManagedTeeRenderInfos.size(), (int)Skins.m_NumLoaded, (int)Skins.m_NumLoading,
+			pGame->m_Particles.ActiveCount(), (int)pGame->m_ShowPoints.CacheSize(),
+			(int)(pGraphics->TextureMemoryUsage() / 1024), (int)(pGraphics->BufferMemoryUsage() / 1024),
+			(int)(pGraphics->StreamedMemoryUsage() / 1024), (int)(pGraphics->StagingMemoryUsage() / 1024));
+		pGame->Console()->Print(IConsole::OUTPUT_LEVEL_STANDARD, "tc_perf", aBuf);
+	}, this, "Report current rendering and cache usage once");
 	Console()->Register("team", "i[team-id]", CFGFLAG_CLIENT, ConTeam, this, "Switch team");
 	Console()->Register("kill", "", CFGFLAG_CLIENT, ConKill, this, "Kill yourself to restart");
 	Console()->Register("ready_change", "", CFGFLAG_CLIENT, ConReadyChange7, this, "Change ready state (0.7 only)");
@@ -5676,17 +5691,10 @@ std::shared_ptr<CManagedTeeRenderInfo> CGameClient::CreateManagedTeeRenderInfo(c
 
 void CGameClient::UpdateManagedTeeRenderInfos()
 {
-	while(!m_vpManagedTeeRenderInfos.empty())
-	{
-		auto UnusedInfo = std::find_if(m_vpManagedTeeRenderInfos.begin(), m_vpManagedTeeRenderInfos.end(), [&](const auto &pItem) {
-			return pItem.use_count() <= 1;
-		});
-		if(UnusedInfo == m_vpManagedTeeRenderInfos.end())
-		{
-			break;
-		}
-		m_vpManagedTeeRenderInfos.erase(UnusedInfo);
-	}
+	// One compaction pass even when an entire overlay is released together.
+	std::erase_if(m_vpManagedTeeRenderInfos, [](const auto &pItem) {
+		return pItem.use_count() == 1;
+	});
 }
 
 void CGameClient::CollectManagedTeeRenderInfos(const std::function<void(const char *pSkinName)> &ActiveSkinAcceptor)

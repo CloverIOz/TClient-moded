@@ -143,6 +143,15 @@ void CParticles::Update(float TimePassed)
 	}
 }
 
+int CParticles::ActiveCount() const
+{
+	int Count = 0;
+	for(int First : m_aFirstPart)
+		for(int i = First; i != -1 && Count < MAX_PARTICLES; i = m_aParticles[i].m_NextPart)
+			++Count;
+	return Count;
+}
+
 void CParticles::OnRender()
 {
 	if(Client()->State() != IClient::STATE_ONLINE && Client()->State() != IClient::STATE_DEMOPLAYBACK)

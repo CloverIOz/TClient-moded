@@ -39,15 +39,14 @@ CChat::CLine::CLine()
 
 void CChat::CLine::Reset(CChat &This)
 {
-	This.TextRender()->DeleteTextContainer(m_TextContainerIndex);
-	This.Graphics()->DeleteQuadContainer(m_QuadContainerIndex);
+	This.InvalidateLine(*this);
+	m_pAuthor.reset();
 	m_Initialized = false;
 	m_Time = 0;
 	m_aText[0] = '\0';
 	m_aName[0] = '\0';
 	m_Friend = false;
 	m_TimesRepeated = 0;
-	m_pManagedTeeRenderInfo = nullptr;
 }
 
 CChat::CChat()
@@ -105,16 +104,45 @@ void CChat::UnregisterCommand(const char *pName)
 
 void CChat::InvalidateLine(CLine &Line)
 {
+	auto &pSlot = m_apCachedLines[(&Line - m_aLines.data()) % CACHE_SIZE];
+	if(pSlot == &Line)
+	{
+		pSlot = nullptr;
+		--m_CachedCount;
+	}
+	Line.m_pManagedTeeRenderInfo.reset();
 	TextRender()->DeleteTextContainer(Line.m_TextContainerIndex);
 	Graphics()->DeleteQuadContainer(Line.m_QuadContainerIndex);
 	Line.m_aYOffset[0] = -1.0f;
 	Line.m_aYOffset[1] = -1.0f;
 }
 
+void CChat::ExpireGraphics()
+{
+	if(!m_CachedCount)
+		return;
+	// Bounded cleanup even if a large overlay disappears in one frame.
+	const int64_t Cutoff = time() - 2 * time_freq();
+	for(int i = 0; i < 4; ++i)
+	{
+		CLine *pLine = m_apCachedLines[m_CleanupSlot];
+		m_CleanupSlot = (m_CleanupSlot + 1) % CACHE_SIZE;
+		if(pLine && pLine->m_LastDraw < Cutoff)
+			InvalidateLine(*pLine);
+	}
+}
+
 void CChat::RebuildChat()
 {
-	for(int i = 0; i < m_LineCount; ++i)
-		InvalidateLine(m_aLines[(m_CurrentLine + MAX_LINES - i) % MAX_LINES]);
+	for(auto *pLine : m_apCachedLines)
+		if(pLine)
+			InvalidateLine(*pLine);
+}
+
+void CChat::OnReset()
+{
+	// A map change invalidates textures, but session text survives.
+	RebuildChat();
 }
 
 void CChat::TrimHistory()
@@ -176,7 +204,7 @@ void CChat::OnRelease()
 
 void CChat::OnStateChange(int NewState, int OldState)
 {
-	if(OldState <= IClient::STATE_CONNECTING)
+	if(OldState <= IClient::STATE_CONNECTING || NewState == IClient::STATE_OFFLINE)
 		Reset();
 }
 
@@ -926,7 +954,7 @@ void CChat::AddLine(int ClientId, int Team, const char *pLine)
 		if(LineAuthor.m_Active)
 		{
 			CurrentLine.m_Friend = LineAuthor.m_Friend;
-			CurrentLine.m_pManagedTeeRenderInfo = GameClient()->CreateManagedTeeRenderInfo(LineAuthor);
+			CurrentLine.m_pAuthor = std::make_unique<CManagedTeeRenderInfo>(LineAuthor.m_RenderInfo, LineAuthor.ToSkinDescriptor());
 		}
 	}
 
@@ -1032,6 +1060,15 @@ void CChat::OnPrepareLines(float y)
 		const float CachedHeight = Line.m_aYOffset[OffsetType];
 		if(CachedHeight >= 0.0f && y - CachedHeight < HeightLimit)
 			break;
+		auto &pSlot = m_apCachedLines[(&Line - m_aLines.data()) % CACHE_SIZE];
+		if(pSlot != &Line)
+		{
+			if(pSlot)
+				InvalidateLine(*pSlot);
+			pSlot = &Line;
+			++m_CachedCount;
+		}
+		Line.m_LastDraw = Now;
 		if(Line.m_TextContainerIndex.Valid() && CachedHeight >= 0.0f)
 		{
 			y -= CachedHeight;
@@ -1298,6 +1335,8 @@ void CChat::OnRender()
 	if(Client()->State() != IClient::STATE_ONLINE && Client()->State() != IClient::STATE_DEMOPLAYBACK)
 		return;
 
+	ExpireGraphics();
+
 	// send pending chat messages
 	if(m_PendingChatCounter > 0 && m_LastChatSend + time_freq() < time())
 	{
@@ -1471,8 +1510,10 @@ void CChat::OnRender()
 
 		if(Line.m_TextContainerIndex.Valid())
 		{
-			if(!g_Config.m_ClChatOld && Line.m_pManagedTeeRenderInfo != nullptr)
+			if(!g_Config.m_ClChatOld && Line.m_pAuthor)
 			{
+				if(!Line.m_pManagedTeeRenderInfo)
+					Line.m_pManagedTeeRenderInfo = GameClient()->CreateManagedTeeRenderInfo(Line.m_pAuthor->TeeRenderInfo(), Line.m_pAuthor->SkinDescriptor());
 				CTeeRenderInfo &TeeRenderInfo = Line.m_pManagedTeeRenderInfo->TeeRenderInfo();
 				const int TeeSize = MessageTeeSize();
 				TeeRenderInfo.m_Size = TeeSize;

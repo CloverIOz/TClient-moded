@@ -9,6 +9,7 @@
 
 #include <engine/console.h>
 #include <engine/graphics.h>
+#include <engine/shared/config.h>
 #include <engine/shared/json.h>
 #include <engine/storage.h>
 #include <engine/textrender.h>
@@ -853,6 +854,8 @@ public:
 		}
 	}
 
+	size_t GlyphCount() const { return m_Glyphs.size(); }
+
 	size_t TextureDimension() const
 	{
 		return m_TextureDimension;
@@ -932,7 +935,13 @@ struct STextContainer
 	void Reset()
 	{
 		m_StringInfo.m_QuadBufferObjectIndex = m_StringInfo.m_QuadBufferContainerIndex = m_StringInfo.m_SelectionQuadContainerIndex = -1;
-		m_StringInfo.m_vCharacterQuads.clear();
+		// Keep common sizes reusable, but don't retain a large document in
+		// every free slot after closing a menu.
+		auto &vQuads = m_StringInfo.m_vCharacterQuads;
+		if(vQuads.capacity() > 2048)
+			std::vector<STextCharQuad>().swap(vQuads);
+		else
+			vQuads.clear();
 
 		m_AlignedStartX = m_AlignedStartY = m_X = m_Y = 0.0f;
 		m_Flags = m_LineCount = m_CharCount = m_GlyphCount = 0;
@@ -951,7 +960,9 @@ struct STextContainer
 
 		m_aDebugText[0] = '\0';
 
-		m_ContainerIndex = STextContainerIndex{};
+		// GetTextContainer installs the next owner's usage token on reuse.
+		m_ContainerIndex.Reset();
+		m_ContainerIndex.m_UseCount.reset();
 	}
 };
 
@@ -1146,6 +1157,23 @@ public:
 		m_pStorage = Kernel()->RequestInterface<IStorage>();
 		FT_Init_FreeType(&m_FTLibrary);
 		m_pGlyphMap = new CGlyphMap(m_pGraphics);
+		Console()->Register("tc_text_perf", "", CFGFLAG_CLIENT, [](IConsole::IResult *, void *pUser) {
+			auto *pSelf = static_cast<CTextRender *>(pUser);
+			if(!pSelf->m_pGlyphMap)
+				return;
+			size_t Live = 0, Quads = 0, Capacity = 0;
+			for(const auto *pContainer : pSelf->m_vpTextContainers)
+			{
+				Live += pContainer->m_ContainerIndex.Valid();
+				Quads += pContainer->m_StringInfo.m_vCharacterQuads.size();
+				Capacity += pContainer->m_StringInfo.m_vCharacterQuads.capacity();
+			}
+			char aBuf[256];
+			str_format(aBuf, sizeof(aBuf), "containers=%d slots=%d quads=%d capacity=%d glyphs=%d atlas=%d",
+				(int)Live, (int)pSelf->m_vpTextContainers.size(), (int)Quads, (int)Capacity,
+				(int)pSelf->m_pGlyphMap->GlyphCount(), (int)pSelf->m_pGlyphMap->TextureDimension());
+			pSelf->Console()->Print(IConsole::OUTPUT_LEVEL_STANDARD, "tc_text_perf", aBuf);
+		}, this, "Report text containers, geometry and font atlas usage once");
 
 		// print freetype version
 		{

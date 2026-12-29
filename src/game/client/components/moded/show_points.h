@@ -30,6 +30,7 @@ public:
 	void OnStateChange(int NewState, int OldState) override;
 	void OnUpdate() override;
 
+	size_t CacheSize() const;
 	bool Enabled() const;
 	bool ActiveOnCurrentServer() const;
 	EProvider CurrentProvider() const;

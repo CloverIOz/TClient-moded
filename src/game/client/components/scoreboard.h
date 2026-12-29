@@ -116,6 +116,9 @@ class CScoreboard : public CComponent
 	CCachedText m_HeadlinePoints;
 	CCachedText m_HeadlinePing;
 
+	int m_NextCleanup = MAX_CLIENTS;
+	int64_t m_CleanupAfter = 0;
+	void ResetPlayerTexts(CPlayerElement &Player);
 	void ResetTexts();
 
 public:

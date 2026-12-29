@@ -264,9 +264,20 @@ void CShowPoints::ClearPending()
 	m_Queue.clear();
 }
 
+size_t CShowPoints::CacheSize() const
+{
+	size_t Total = 0;
+	for(const auto &Cache : m_aCache)
+		Total += Cache.size();
+	return Total;
+}
+
 void CShowPoints::OnReset()
 {
 	ClearPending();
+	for(auto &Cache : m_aCache)
+		Cache.clear();
+	m_LastProvider = EProvider::None;
 }
 
 void CShowPoints::OnStateChange(int NewState, int OldState)
@@ -274,8 +285,7 @@ void CShowPoints::OnStateChange(int NewState, int OldState)
 	(void)OldState;
 	if(NewState == IClient::STATE_OFFLINE || NewState == IClient::STATE_QUITTING || NewState == IClient::STATE_RESTARTING)
 	{
-		ClearPending();
-		m_LastProvider = EProvider::None;
+		OnReset();
 	}
 }
 
@@ -350,7 +360,17 @@ void CShowPoints::ProcessInFlight()
 			Entry.m_Failed = true;
 		}
 
-		m_aCache[ProviderIndex(Job.m_Provider)][Job.m_Name] = Entry;
+		auto &Cache = m_aCache[ProviderIndex(Job.m_Provider)];
+		// TTL alone prevents stale reads but does not reclaim old player names.
+		if(Cache.size() >= 2 * MAX_CLIENTS)
+		{
+			std::erase_if(Cache, [&](const auto &Pair) { return !IsCacheFresh(Pair.second); });
+			if(Cache.size() >= 2 * MAX_CLIENTS && !Cache.contains(Job.m_Name))
+				Cache.erase(std::min_element(Cache.begin(), Cache.end(), [](const auto &A, const auto &B) {
+					return A.second.m_FetchedAt < B.second.m_FetchedAt;
+				}));
+		}
+		Cache[Job.m_Name] = Entry;
 		m_vInFlight.erase(m_vInFlight.begin() + i);
 	}
 }
@@ -389,12 +409,19 @@ void CShowPoints::OnUpdate()
 {
 	if(!Enabled())
 	{
-		ClearPending();
+		if(!m_vInFlight.empty() || !m_Queue.empty() || m_LastProvider != EProvider::None)
+			OnReset();
 		return;
 	}
 
-	if(m_vInFlight.empty() && !GameClient()->m_Scoreboard.IsActive())
-		return;
+	const bool Open = GameClient()->m_Scoreboard.IsActive();
+	if(!Open)
+	{
+		if(!m_Queue.empty())
+			m_Queue.clear();
+		if(m_vInFlight.empty())
+			return;
+	}
 
 	if(CurrentProvider() == EProvider::None)
 	{
@@ -405,6 +432,6 @@ void CShowPoints::OnUpdate()
 
 	ProcessInFlight();
 
-	if(GameClient()->m_Scoreboard.IsActive())
+	if(Open)
 		PumpQueue();
 }

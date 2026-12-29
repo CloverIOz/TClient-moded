@@ -81,6 +81,7 @@ public:
 
 	void Add(int Group, CParticle *pPart, float TimePassed = 0.f);
 
+	int ActiveCount() const;
 	void OnReset() override;
 	void OnRender() override;
 	void OnInit() override;
