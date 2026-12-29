@@ -100,6 +100,24 @@ void CScoreboard::ConToggleScoreboardCursor(IConsole::IResult *pResult, void *pU
 
 void CScoreboard::OnConsoleInit()
 {
+	Console()->Register("tc_pin", "s[name]", CFGFLAG_CLIENT, [](IConsole::IResult *pResult, void *pUser) {
+		const char *pName = pResult->GetString(0);
+		if(pName[0] && str_length(pName) < MAX_NAME_LENGTH && str_utf8_check(pName))
+			static_cast<CScoreboard *>(pUser)->m_Pins.emplace(pName);
+	}, this, "Remember a scoreboard pin by exact name");
+	if(auto *pManager = Kernel()->RequestInterface<IConfigManager>())
+	{
+		pManager->RegisterCallback([](IConfigManager *pConfig, void *pUser) {
+			for(const auto &Name : static_cast<CScoreboard *>(pUser)->m_Pins)
+			{
+				char aLine[MAX_NAME_LENGTH * 2 + 16] = "tc_pin \"";
+				char *pEnd = aLine + str_length(aLine);
+				str_escape(&pEnd, Name.c_str(), aLine + sizeof(aLine));
+				str_append(aLine, "\"");
+				pConfig->WriteLine(aLine, ConfigDomain::TCLIENT);
+			}
+		}, this, ConfigDomain::TCLIENT);
+	}
 	Console()->Register("+scoreboard", "", CFGFLAG_CLIENT, ConKeyScoreboard, this, "Show scoreboard");
 	Console()->Register("toggle_scoreboard_cursor", "", CFGFLAG_CLIENT, ConToggleScoreboardCursor, this, "Toggle scoreboard cursor");
 }
@@ -1336,6 +1354,10 @@ CUi::EPopupMenuFunctionResult CScoreboard::CScoreboardPopupContext::Render(void 
 
 	if(pUi->DoButton_PopupMenu(&pPopupContext->m_PinAction, Client.m_ScoreboardPinned ? "Открепить" : "Закрепить", &Container, FontSize, TEXTALIGN_MC))
 	{
+		if(Client.m_ScoreboardPinned)
+			pScoreboard->m_Pins.erase(Client.m_aName);
+		else
+			pScoreboard->m_Pins.emplace(Client.m_aName);
 		Client.m_ScoreboardPinned = !Client.m_ScoreboardPinned;
 		return CUi::POPUP_CLOSE_CURRENT;
 	}

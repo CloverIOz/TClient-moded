@@ -3,6 +3,9 @@
 #ifndef GAME_CLIENT_COMPONENTS_SCOREBOARD_H
 #define GAME_CLIENT_COMPONENTS_SCOREBOARD_H
 
+#include <set>
+#include <string>
+
 #include <engine/console.h>
 #include <engine/graphics.h>
 
@@ -12,6 +15,8 @@
 
 class CScoreboard : public CComponent
 {
+	std::set<std::string, std::less<>> m_Pins;
+
 	struct CScoreboardRenderState
 	{
 		float m_TeamStartX;
@@ -121,6 +126,7 @@ public:
 	bool OnInput(const IInput::CEvent &Event) override;
 
 	bool IsActive() const;
+	bool IsPinned(const char *pName) const { return m_Pins.find(pName) != m_Pins.end(); }
 };
 
 #endif

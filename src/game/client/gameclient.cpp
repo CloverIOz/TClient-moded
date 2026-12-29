@@ -2327,6 +2327,7 @@ void CGameClient::OnNewSnapshot(bool DummySwapped)
 	for(int i = 0; i < MAX_CLIENTS; ++i)
 	{
 		// update friend state
+		m_aClients[i].m_ScoreboardPinned = m_Snap.m_apPlayerInfos[i] && m_Scoreboard.IsPinned(m_aClients[i].m_aName);
 		m_aClients[i].m_Friend = !(i == m_Snap.m_LocalClientId || !m_Snap.m_apPlayerInfos[i] || !Friends()->IsFriend(m_aClients[i].m_aName, m_aClients[i].m_aClan, true));
 
 		// update foe state

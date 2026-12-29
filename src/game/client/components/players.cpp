@@ -819,6 +819,7 @@ void CPlayers::RenderPlayer(
 			if(g_Config.m_TcRainbowWeapon && !DontOthers)
 				Graphics()->SetColor(GameClient()->m_Rainbow.m_RainbowColor.WithAlpha(Alpha));
 
+			const float WeaponScale = WeaponScalePercent(Player.m_Weapon) / 100.f;
 			if(g_Config.m_TcRenderWeaponsAsGun && (Player.m_Weapon == WEAPON_SHOTGUN || Player.m_Weapon == WEAPON_GRENADE || Player.m_Weapon == WEAPON_LASER))
 			{
 				if(g_Config.m_TcRenderWeaponsAsGun == 1)
@@ -840,6 +841,7 @@ void CPlayers::RenderPlayer(
 
 			float Recoil = 0.0f;
 			vec2 WeaponPosition;
+			vec2 ScaleOffset(0, 0);
 			bool IsSit = Inactive && !InAir && Stationary;
 
 			if(Player.m_Weapon == WEAPON_HAMMER)
@@ -869,7 +871,7 @@ void CPlayers::RenderPlayer(
 					else
 						Graphics()->QuadsSetRotation(Direction.x < 0.0f ? 100.0f : 500.0f);
 
-					Graphics()->RenderQuadContainerAsSprite(m_WeaponEmoteQuadContainerIndex, QuadOffset, WeaponPosition.x, WeaponPosition.y);
+					Graphics()->RenderQuadContainerAsSprite(m_WeaponEmoteQuadContainerIndex, QuadOffset, WeaponPosition.x, WeaponPosition.y, WeaponScale, WeaponScale);
 					break;
 				}
 				case 1:
@@ -889,7 +891,7 @@ void CPlayers::RenderPlayer(
 						QuadsRotation += pi;
 
 					Graphics()->QuadsSetRotation(QuadsRotation);
-					Graphics()->RenderQuadContainerAsSprite(m_WeaponEmoteQuadContainerIndex, QuadOffset, WeaponPosition.x, WeaponPosition.y);
+					Graphics()->RenderQuadContainerAsSprite(m_WeaponEmoteQuadContainerIndex, QuadOffset, WeaponPosition.x, WeaponPosition.y, WeaponScale, WeaponScale);
 					break;
 				}
 				case 2:
@@ -904,7 +906,7 @@ void CPlayers::RenderPlayer(
 						WeaponPosition.y += 3.0f;
 
 					Graphics()->QuadsSetRotation(Angle + 2 * pi);
-					Graphics()->RenderQuadContainerAsSprite(m_WeaponEmoteQuadContainerIndex, QuadOffset, WeaponPosition.x, WeaponPosition.y);
+					Graphics()->RenderQuadContainerAsSprite(m_WeaponEmoteQuadContainerIndex, QuadOffset, WeaponPosition.x, WeaponPosition.y, WeaponScale, WeaponScale);
 					RenderHand(&RenderInfo,
 						Position + Direction * g_pData->m_Weapons.m_aId[WEAPON_GUN].m_Offsetx - Direction * Recoil * 10.0f + vec2(0.0f, g_pData->m_Weapons.m_aId[WEAPON_GUN].m_Offsety),
 						Direction, -3 * pi / 4, vec2(-15, 4), Alpha);
@@ -931,7 +933,7 @@ void CPlayers::RenderPlayer(
 					Graphics()->QuadsSetRotation(-pi / 2 + State.GetAttach()->m_Angle * pi * 2.0f);
 					GameClient()->m_Effects.PowerupShine(WeaponPosition - vec2(32.0f, 0.0f), vec2(32.0f, 12.0f), Alpha);
 				}
-				Graphics()->RenderQuadContainerAsSprite(m_WeaponEmoteQuadContainerIndex, QuadOffset, WeaponPosition.x, WeaponPosition.y);
+				Graphics()->RenderQuadContainerAsSprite(m_WeaponEmoteQuadContainerIndex, QuadOffset, WeaponPosition.x, WeaponPosition.y, WeaponScale, WeaponScale);
 
 				// HADOKEN
 				if(AttackTime <= 1.0f / 6.0f && g_pData->m_Weapons.m_aId[CurrentWeapon].m_NumSpriteMuzzles)
@@ -969,7 +971,7 @@ void CPlayers::RenderPlayer(
 						float OffsetX = g_pData->m_Weapons.m_aId[CurrentWeapon].m_Muzzleoffsetx;
 						WeaponPosition -= HadokenDirection * OffsetX;
 						Graphics()->TextureSet(GameClient()->m_GameSkin.m_aaSpriteWeaponsMuzzles[CurrentWeapon][IteX]);
-						Graphics()->RenderQuadContainerAsSprite(m_aWeaponSpriteMuzzleQuadContainerIndex[CurrentWeapon], QuadOffset, WeaponPosition.x, WeaponPosition.y);
+						Graphics()->RenderQuadContainerAsSprite(m_aWeaponSpriteMuzzleQuadContainerIndex[CurrentWeapon], QuadOffset, WeaponPosition.x, WeaponPosition.y, WeaponScale, WeaponScale);
 					}
 				}
 			}
@@ -986,8 +988,10 @@ void CPlayers::RenderPlayer(
 					WeaponPosition.y += 3.0f;
 				if(Player.m_Weapon == WEAPON_GUN && g_Config.m_ClOldGunPosition)
 					WeaponPosition.y -= 8.0f;
+				ScaleOffset = Direction * ((WeaponScale - 1.f) * g_pData->m_Weapons.m_aId[CurrentWeapon].m_Offsetx * 0.75f);
+				WeaponPosition += ScaleOffset;
 				Graphics()->QuadsSetRotation(State.GetAttach()->m_Angle * pi * 2.0f + Angle);
-				Graphics()->RenderQuadContainerAsSprite(m_WeaponEmoteQuadContainerIndex, QuadOffset, WeaponPosition.x, WeaponPosition.y);
+				Graphics()->RenderQuadContainerAsSprite(m_WeaponEmoteQuadContainerIndex, QuadOffset, WeaponPosition.x, WeaponPosition.y, WeaponScale, WeaponScale);
 			}
 
 			if(Player.m_Weapon == WEAPON_GUN || Player.m_Weapon == WEAPON_SHOTGUN)
@@ -1020,15 +1024,16 @@ void CPlayers::RenderPlayer(
 							OffsetY = -OffsetY;
 
 						vec2 DirectionY(-Direction.y, Direction.x);
-						vec2 MuzzlePos = WeaponPosition + Direction * g_pData->m_Weapons.m_aId[CurrentWeapon].m_Muzzleoffsetx + DirectionY * OffsetY;
+						vec2 MuzzlePos = WeaponPosition + (Direction * g_pData->m_Weapons.m_aId[CurrentWeapon].m_Muzzleoffsetx + DirectionY * OffsetY) * WeaponScale;
 						Graphics()->TextureSet(GameClient()->m_GameSkin.m_aaSpriteWeaponsMuzzles[CurrentWeapon][IteX]);
-						Graphics()->RenderQuadContainerAsSprite(m_aWeaponSpriteMuzzleQuadContainerIndex[CurrentWeapon], QuadOffset, MuzzlePos.x, MuzzlePos.y);
+						Graphics()->RenderQuadContainerAsSprite(m_aWeaponSpriteMuzzleQuadContainerIndex[CurrentWeapon], QuadOffset, MuzzlePos.x, MuzzlePos.y, WeaponScale, WeaponScale);
 					}
 				}
 			}
 			Graphics()->SetColor(1.0f, 1.0f, 1.0f, 1.0f);
 			Graphics()->QuadsSetRotation(0.0f);
 
+			WeaponPosition -= ScaleOffset;
 			switch(Player.m_Weapon)
 			{
 			case WEAPON_GUN: RenderHand(&RenderInfo, WeaponPosition, Direction, -3.0f * pi / 4.0f, vec2(-15.0f, 4.0f), Alpha); break;
@@ -1301,6 +1306,189 @@ void CPlayers::OnRender()
 		RenderHookCollLine(ScreenRect, &pClientData->m_RenderPrev, &pClientData->m_RenderCur, RenderLastId);
 		RenderPlayer(ScreenRect, &pClientData->m_RenderPrev, &pClientData->m_RenderCur, &aRenderInfo[RenderLastId], RenderLastId);
 	}
+	RenderImpact();
+}
+
+int &CPlayers::WeaponScalePercent(int Weapon)
+{
+	int *apSizes[] = {&g_Config.m_TcHammerSize, &g_Config.m_TcGunSize, &g_Config.m_TcShotgunSize,
+		&g_Config.m_TcGrenadeSize, &g_Config.m_TcLaserSize, &g_Config.m_TcNinjaSize};
+	static_assert(std::size(apSizes) == NUM_WEAPONS);
+	return *apSizes[std::clamp(Weapon, 0, NUM_WEAPONS - 1)];
+}
+
+void CPlayers::WeaponPreview(int Weapon, vec2 Pos, float Size)
+{
+	if(!in_range(Weapon, NUM_WEAPONS - 1))
+		return;
+	CTeeRenderInfo Tee;
+	Tee.Apply(GameClient()->m_Skins.Find(g_Config.m_ClPlayerSkin));
+	Tee.ApplyColors(g_Config.m_ClPlayerUseCustomColor, g_Config.m_ClPlayerColorBody, g_Config.m_ClPlayerColorFeet);
+	Tee.m_Size = Size;
+	const auto &Spec = g_pData->m_Weapons.m_aId[Weapon];
+	const float Unit = Size / 64.0f;
+	const float Scale = Unit * WeaponScalePercent(Weapon) / 100.0f;
+	const bool Melee = Weapon == WEAPON_HAMMER || Weapon == WEAPON_NINJA;
+	const float Offset = Melee ? 24.f : Spec.m_Offsetx;
+	const vec2 Center = Pos + vec2(Offset * (Unit + (Scale - Unit) * 0.75f), (Melee ? 4.f : Spec.m_Offsety) * Unit);
+	Graphics()->TextureSet(GameClient()->m_GameSkin.m_aSpriteWeapons[Weapon]);
+	Graphics()->SetColor(1, 1, 1, 1);
+	Graphics()->QuadsSetRotation(0);
+	const float IconScale = 30.f / Spec.m_VisualSize;
+	Graphics()->RenderQuadContainerAsSprite(m_WeaponEmoteQuadContainerIndex, Weapon * 2, Pos.x - 39, Pos.y, IconScale, IconScale);
+	Graphics()->RenderQuadContainerAsSprite(m_WeaponEmoteQuadContainerIndex, Weapon * 2, Center.x, Center.y, Scale, Scale);
+	{
+		const vec2 Hand = Pos + vec2(20, 6) * Unit;
+		Graphics()->QuadsSetRotation(-pi / 2);
+		const auto &Skin = Tee.m_CustomColoredSkin ? Tee.m_ColorableRenderSkin : Tee.m_OriginalRenderSkin;
+		Graphics()->SetColor(Tee.m_ColorBody);
+		Graphics()->TextureSet(Skin.m_HandsOutline);
+		Graphics()->RenderQuadContainerAsSprite(m_WeaponEmoteQuadContainerIndex, NUM_WEAPONS * 2, Hand.x, Hand.y, Unit, Unit);
+		Graphics()->TextureSet(Skin.m_Hands);
+		Graphics()->RenderQuadContainerAsSprite(m_WeaponEmoteQuadContainerIndex, NUM_WEAPONS * 2 + 1, Hand.x, Hand.y, Unit, Unit);
+	}
+	Graphics()->SetColor(1, 1, 1, 1);
+	Graphics()->QuadsSetRotation(0);
+	RenderTools()->RenderTee(CAnimState::GetIdle(), &Tee, EMOTE_NORMAL, vec2(1, 0), Pos, 1);
+}
+
+void CPlayers::ImpactMarker(int Weapon, vec2 Pos, bool Preview)
+{
+	struct SPoint
+	{
+		int m_Weapon, m_Enabled, m_Size, m_Alpha;
+		unsigned m_Color;
+	};
+	const SPoint aPoints[] = {
+		{WEAPON_LASER, g_Config.m_TcImpactLaser, g_Config.m_TcImpactLaserSize, g_Config.m_TcImpactLaserAlpha, g_Config.m_TcImpactLaserColor},
+		{WEAPON_SHOTGUN, g_Config.m_TcImpactShotgun, g_Config.m_TcImpactShotgunSize, g_Config.m_TcImpactShotgunAlpha, g_Config.m_TcImpactShotgunColor},
+		{WEAPON_GRENADE, g_Config.m_TcImpactGrenade, g_Config.m_TcImpactGrenadeSize, g_Config.m_TcImpactGrenadeAlpha, g_Config.m_TcImpactGrenadeColor}};
+	Graphics()->TextureClear();
+	Graphics()->QuadsBegin();
+	if(Weapon == WEAPON_GRENADE && g_Config.m_TcImpactBlast && g_Config.m_TcImpactBlastAlpha > 0)
+	{
+		Graphics()->SetColor(color_cast<ColorRGBA>(ColorHSLA(g_Config.m_TcImpactBlastColor)).WithAlpha(g_Config.m_TcImpactBlastAlpha / 100.f));
+		// Same outer radius as CGameWorld::CreateExplosion.
+		const float Radius = Preview ? 23.f : 135.f;
+		const float Half = g_Config.m_TcImpactBlastSize * 0.5f;
+		vec2 Prev(1, 0);
+		for(int i = 1; i <= 80; ++i)
+		{
+			const vec2 Next = direction(i * pi / 40);
+			const IGraphics::CFreeformItem Segment(Pos + Prev * (Radius - Half), Pos + Prev * (Radius + Half),
+				Pos + Next * (Radius - Half), Pos + Next * (Radius + Half));
+			Graphics()->QuadsDrawFreeform(&Segment, 1);
+			Prev = Next;
+		}
+	}
+	for(const auto &Point : aPoints)
+	{
+		if(Point.m_Weapon == Weapon && Point.m_Enabled && Point.m_Alpha > 0)
+		{
+			Graphics()->SetColor(color_cast<ColorRGBA>(ColorHSLA(Point.m_Color)).WithAlpha(Point.m_Alpha / 100.f));
+			Graphics()->DrawCircle(Pos.x, Pos.y, Point.m_Size, 32);
+		}
+	}
+	Graphics()->QuadsEnd();
+	Graphics()->SetColor(1, 1, 1, 1);
+}
+
+void CPlayers::RenderImpact()
+{
+	const auto &Snap = GameClient()->m_Snap;
+	if(!g_Config.m_TcImpact || Client()->State() != IClient::STATE_ONLINE || Snap.m_SpecInfo.m_Active ||
+		!Snap.m_pLocalCharacter || !in_range(Snap.m_LocalClientId, MAX_CLIENTS - 1))
+		return;
+	const auto &Local = GameClient()->m_aClients[Snap.m_LocalClientId];
+	const int Weapon = Local.m_RenderCur.m_Weapon;
+	if(!((Weapon == WEAPON_LASER && g_Config.m_TcImpactLaser) ||
+		(Weapon == WEAPON_SHOTGUN && g_Config.m_TcImpactShotgun) ||
+		(Weapon == WEAPON_GRENADE && (g_Config.m_TcImpactGrenade || g_Config.m_TcImpactBlast))))
+		return;
+
+	const auto &Tune = GameClient()->m_aTuning[g_Config.m_ClDummy];
+	// Match the integer target sent by CControls, including sub-tick aiming.
+	const auto &Controls = GameClient()->m_Controls;
+	vec2 Target = Controls.m_aMousePos[g_Config.m_ClDummy];
+	if(g_Config.m_ClSubTickAiming && Controls.m_aMousePosOnAction[g_Config.m_ClDummy] != vec2(0, 0))
+		Target = Controls.m_aMousePosOnAction[g_Config.m_ClDummy];
+	const int MaxDistance = g_Config.m_ClDyncam ? g_Config.m_ClDyncamMaxDistance : g_Config.m_ClMouseMaxDistance;
+	if(g_Config.m_TcScaleMouseDistance && MaxDistance > 5 && MaxDistance < 1000)
+		Target *= 1000.f / MaxDistance;
+	vec2 Dir = normalize(vec2((int)Target.x, (int)Target.y));
+	if(Dir == vec2(0, 0))
+		Dir = vec2(1, 0);
+	// FireWeapon uses the firing tick position, without adding tee velocity.
+	vec2 Pos = Local.m_IsPredictedLocal ? Local.m_Predicted.m_Pos : Local.m_RenderPos;
+	if(Weapon == WEAPON_GRENADE)
+	{
+		vec2 Start = Pos + Dir * (CCharacterCore::PhysicalSize() * 0.75f);
+		int StartTick = 0;
+		Pos = Start;
+		const int Rate = Client()->GameTickSpeed();
+		const int Ticks = std::clamp((int)(Rate * Tune.m_GrenadeLifetime) + 1, 1, 1000);
+		for(int Tick = 1; Tick <= Ticks; ++Tick)
+		{
+			const vec2 Next = CalcPos(Start, Dir, Tune.m_GrenadeCurvature, Tune.m_GrenadeSpeed, (Tick - StartTick) / (float)Rate);
+			vec2 Hit;
+			if(Collision()->IntersectLine(Pos, Next, &Hit, nullptr))
+			{
+				Pos = Hit;
+				break;
+			}
+			const int Index = Collision()->GetIndex(Pos, Next);
+			Pos = Next;
+			if(Index >= 0 && Tick < Ticks)
+			{
+				const int Tele = g_Config.m_SvOldTeleportWeapons ? Collision()->IsTeleport(Index) : Collision()->IsTeleportWeapon(Index);
+				if(Tele > 0 && !Collision()->TeleOuts(Tele - 1).empty())
+				{
+					const auto &vOuts = Collision()->TeleOuts(Tele - 1);
+					if(vOuts.size() != 1)
+						return;
+					Start = Pos = vOuts.front();
+					StartTick = Tick;
+				}
+			}
+		}
+	}
+	else
+	{
+		// DDNet pull shotgun and rifle use the same CLaser bounce rules.
+		float Energy = std::clamp((float)Tune.m_LaserReach, 0.f, 32768.f);
+		int Bounces = 0;
+		bool ZeroDistance = false;
+		for(int Segment = 0; Segment < 128 && Energy > 0; ++Segment)
+		{
+			vec2 End;
+			int Tele = 0;
+			const int Tile = Collision()->IntersectLineTeleWeapon(Pos, Pos + Dir * Energy, nullptr, &End, &Tele);
+			if(!Tile)
+			{
+				Pos = End;
+				break;
+			}
+			vec2 Velocity = Dir * 4.f;
+			Collision()->MovePoint(&End, &Velocity, 1.f, nullptr);
+			const float Travel = distance(Pos, End);
+			Pos = End;
+			if(Travel == 0 && ZeroDistance)
+				break;
+			ZeroDistance = Travel == 0;
+			Energy -= Travel + Tune.m_LaserBounceCost;
+			Dir = normalize(Velocity);
+			if(Tile == TILE_TELEINWEAPON && Tele > 0 && !Collision()->TeleOuts(Tele - 1).empty())
+			{
+				const auto &vOuts = Collision()->TeleOuts(Tele - 1);
+				if(vOuts.size() != 1)
+					return; // Random exits cannot be predicted locally.
+				Pos = vOuts.front();
+			}
+			else if(++Bounces > (int)Tune.m_LaserBounceNum)
+				break;
+		}
+	}
+	ImpactMarker(Weapon, Pos, false);
 }
 
 namespace

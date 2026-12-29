@@ -21,6 +21,8 @@
 #include <game/localization.h>
 
 #include <algorithm>
+#include <cstdlib>
+#include <game/client/ui_scrollregion.h>
 
 void CMenus::SetNeedSendInfo()
 {
@@ -222,6 +224,126 @@ void CMenus::RenderSettings(CUIRect MainView)
 		GameClient()->m_MenuBackground.ChangePosition(CMenuBackground::POS_SETTINGS_LANGUAGE);
 		const bool Visual = g_Config.m_UiSettingsPage == SETTINGS_MODED_VISUAL;
 		const bool Other = g_Config.m_UiSettingsPage == SETTINGS_MODED_OTHER;
+		// Each card contributes only its visible height to the scroll region.
+		static CScrollRegion s_aScroll[3];
+		auto &Scroll = s_aScroll[Visual ? 0 : Other ? 2 : 1];
+		CScrollRegionParams Params;
+		Params.m_ScrollUnit = 60.f;
+		Params.m_ScrollbarThickness = 13.f;
+		Params.m_ScrollbarMargin = 3.f;
+		Scroll.Begin(&MainView, &Params);
+		enum { WEAPONS, ASTRA, IMPACT, NUM_CARDS };
+		static CButtonContainer s_aCardGear[NUM_CARDS];
+		static bool s_aExpanded[NUM_CARDS] = {};
+		auto Card = [&](int Id, const char *pTitle, const char *pHelp, int *pSetting, int Mode, float Height, auto Render) {
+			auto *pGear = &s_aCardGear[Id];
+			const float Progress = g_Config.m_TcAnimations && g_Config.m_TcAnimSettings ?
+				Moded::Animate(pGear, 3, s_aExpanded[Id], 160) : (s_aExpanded[Id] ? 1.f : 0.f);
+			CUIRect Box, Header, Gear;
+			MainView.HSplitTop(38 + Height * Progress, &Box, &MainView);
+			MainView.HSplitTop(7, nullptr, &MainView);
+			if(!Scroll.AddRect(Box))
+				return;
+			Box.Draw(ColorRGBA(0.55f, 0.7f, 0.95f, 0.24f), IGraphics::CORNER_ALL, 9);
+			Box.Margin(1, &Box);
+			Box.Draw(ColorRGBA(0.025f, 0.043f, 0.09f, 0.96f), IGraphics::CORNER_ALL, 8);
+			Box.Margin(7, &Box);
+			Box.HSplitTop(22, &Header, &Box);
+			Header.VSplitRight(24, &Header, &Gear);
+			if(pSetting)
+			{
+				if(DoButton_CheckBox(pSetting, pTitle, *pSetting == Mode, &Header))
+					*pSetting = *pSetting == Mode ? 0 : Mode;
+				GameClient()->m_Tooltips.DoToolTip(pSetting, &Header, pHelp, 275);
+			}
+			else
+				Ui()->DoLabel(&Header, pTitle, 16, TEXTALIGN_ML);
+			if(Ui()->DoButton_FontIcon(pGear, FontIcon::GEAR, 0, &Gear, BUTTONFLAG_LEFT))
+				s_aExpanded[Id] = !s_aExpanded[Id];
+			GameClient()->m_Tooltips.DoToolTip(pGear, &Gear, pHelp, 275);
+			if(Box.h > 0.01f)
+			{
+				Ui()->ClipEnable(&Box);
+				Box.h = Height;
+				Render(Box);
+				Ui()->ClipDisable();
+			}
+		};
+
+		if(Visual)
+		{
+			Card(WEAPONS, "Размер оружия", "Размер оружия в руках от 25 до 200%. На физику выстрела не влияет.", nullptr, 0, (float)NUM_WEAPONS * 48.f, [&](CUIRect Area) {
+				static const char *s_apNames[] = {"Молоток", "Пистолет", "Дробовик", "Гранатомёт", "Лазер", "Катана"};
+				static CLineInputNumber s_aValues[NUM_WEAPONS];
+				static CButtonContainer s_aReset[NUM_WEAPONS];
+				for(int i = 0; i < NUM_WEAPONS; ++i)
+				{
+					CUIRect Line, Preview, Edit, Reset;
+					Area.HSplitTop(48, &Line, &Area);
+					Line.VSplitLeft(140, &Preview, &Line);
+					Line.HMargin(14, &Line);
+					Line.VSplitRight(22, &Line, &Reset);
+					Line.VSplitRight(6, &Line, nullptr);
+					Line.VSplitRight(46, &Line, &Edit);
+					Line.VSplitRight(8, &Line, nullptr);
+					int &Size = CPlayers::WeaponScalePercent(i);
+					auto &Input = s_aValues[i];
+					Ui()->DoScrollbarOption(&Size, &Size, &Line, s_apNames[i], 25, 200, &CUi::ms_LinearScrollbarScale, 0, "%");
+					if(!Input.IsActive())
+						Input.SetInteger(Size);
+					if(Ui()->DoEditBox(&Input, &Edit, 13))
+					{
+						const long long Typed = std::strtoll(Input.GetString(), nullptr, 10);
+						Size = (int)std::clamp(Typed, 25LL, 200LL);
+						if(Typed > 200 || Typed < 0)
+							Input.SetInteger(Size);
+					}
+					if(Ui()->DoButton_FontIcon(&s_aReset[i], FontIcon::ARROW_ROTATE_LEFT, 0, &Reset, BUTTONFLAG_LEFT))
+					{
+						Size = 100;
+						Input.SetInteger(Size);
+					}
+					GameClient()->m_Tooltips.DoToolTip(&s_aReset[i], &Reset, "Вернуть размер 100%");
+					GameClient()->m_Players.WeaponPreview(i, Preview.Center() - vec2(10, 0), 32);
+				}
+			});
+		}
+		else if(!Other)
+		{
+			Card(ASTRA, "Astra Input", "Сглаживает небольшие поправки позиции. Заменяет активный профиль инпута Best Client.", &g_Config.m_BcInputs, BC_INPUTS_ASTRA, 75, [&](CUIRect Area) {
+				CUIRect Line;
+				Area.HSplitTop(25, &Line, &Area);
+				Ui()->DoScrollbarOption(&g_Config.m_BcAstraInputAmount, &g_Config.m_BcAstraInputAmount, &Line, "Смещение", 1, 40, &CUi::ms_LinearScrollbarScale, 0, " мс");
+				Area.HSplitTop(25, &Line, &Area);
+				if(DoButton_CheckBox(&g_Config.m_BcAstraInputOthers, "Инпут других игроков", g_Config.m_BcAstraInputOthers, &Line))
+					g_Config.m_BcAstraInputOthers ^= 1;
+				Ui()->DoScrollbarOption(&g_Config.m_BcAstraInputStability, &g_Config.m_BcAstraInputStability, &Area, "Стабилизация", 0, 100, &CUi::ms_LinearScrollbarScale, 0, "%");
+				GameClient()->m_Tooltips.DoToolTip(&g_Config.m_BcAstraInputStability, &Area, "При нуле поправки позиции видны сразу.");
+			});
+			Card(IMPACT, "Точка попадания · Impact Point", "Показывает конечную точку выстрела по карте с учётом рикошетов и баллистики.", &g_Config.m_TcImpact, 1, 270, [&](CUIRect Area) {
+				auto Point = [&](int Weapon, const char *pLabel, int &Enabled, unsigned &Color, int &Size, int &Alpha) {
+					const bool Blast = Weapon == -1;
+					CUIRect Group, Preview, Line, Picker;
+					Area.HSplitTop(67, &Group, &Area);
+					Group.VSplitLeft(70, &Preview, &Group);
+					Group.HSplitTop(21, &Line, &Group);
+					Line.VSplitRight(54, &Line, &Picker);
+					if(DoButton_CheckBox(&Enabled, pLabel, Enabled, &Line))
+						Enabled ^= 1;
+					DoButton_ColorPicker(&Picker, &Color, false);
+					Group.HSplitTop(21, &Line, &Group);
+					Ui()->DoScrollbarOption(&Size, &Size, &Line, Blast ? "Толщина линии" : "Размер точки", 1, Blast ? 6 : 16);
+					Group.HSplitTop(21, &Line, &Group);
+					Ui()->DoScrollbarOption(&Alpha, &Alpha, &Line, "Непрозрачность", 0, 100, &CUi::ms_LinearScrollbarScale, 0, "%");
+					if(Weapon != WEAPON_GRENADE)
+						GameClient()->m_Players.ImpactMarker(Blast ? WEAPON_GRENADE : Weapon, Preview.Center() - vec2(0, Blast ? 33.5f : 0.f), true);
+				};
+				Point(WEAPON_LASER, "Лазер", g_Config.m_TcImpactLaser, g_Config.m_TcImpactLaserColor, g_Config.m_TcImpactLaserSize, g_Config.m_TcImpactLaserAlpha);
+				Point(WEAPON_SHOTGUN, "Дробовик", g_Config.m_TcImpactShotgun, g_Config.m_TcImpactShotgunColor, g_Config.m_TcImpactShotgunSize, g_Config.m_TcImpactShotgunAlpha);
+				Point(WEAPON_GRENADE, "Гранатомёт", g_Config.m_TcImpactGrenade, g_Config.m_TcImpactGrenadeColor, g_Config.m_TcImpactGrenadeSize, g_Config.m_TcImpactGrenadeAlpha);
+				Point(-1, "Радиус взрыва", g_Config.m_TcImpactBlast, g_Config.m_TcImpactBlastColor, g_Config.m_TcImpactBlastSize, g_Config.m_TcImpactBlastAlpha);
+			});
+		}
 		enum { SPIN, DIAGONAL, MORPH, SPIDER, SKINS, NUM_GEARS };
 		static CButtonContainer s_aGear[NUM_GEARS];
 		static bool s_aOpen[NUM_GEARS] = {};
@@ -232,7 +354,7 @@ void CMenus::RenderSettings(CUIRect MainView)
 		const float FrameHeight = 2 * Padding + Title + 3 * Pitch;
 		const float Gap = 7.0f;
 		const float BaseHeight = Visual ? 2 * FrameHeight + Gap : 2 * Padding + Title + Pitch;
-		const float SkinHeight = std::min(25.0f, (MainView.h - BaseHeight - 8 * Pitch) / Rows);
+		const float SkinHeight = 24.f;
 		const float aFull[] = {Pitch, Pitch, 2 * Pitch, 3 * Pitch, Pitch + Rows * SkinHeight};
 		float aHeight[NUM_GEARS] = {};
 		CUIRect Panel = MainView;
@@ -247,6 +369,8 @@ void CMenus::RenderSettings(CUIRect MainView)
 				Panel.h += aHeight[i];
 			}
 		}
+		if(Visual || Other)
+			Scroll.AddRect(Panel);
 		auto Frame = [&](const char *pTitle, bool Risk) {
 			Panel.Draw(Risk ? ColorRGBA(0.98f, 0.67f, 0.32f, 0.55f) : ColorRGBA(0.55f, 0.7f, 0.95f, 0.24f), IGraphics::CORNER_ALL, 9.0f);
 			Panel.Margin(1.0f, &Panel);
@@ -280,8 +404,8 @@ void CMenus::RenderSettings(CUIRect MainView)
 			Locked = !Unlocked;
 			GameClient()->m_Tooltips.DoToolTip(&s_Lock, &Lock, "Предупреждение: используйте эти функции на свой страх и риск. За них можно получить бан, так как модераторы могут счесть их похожими на визуальные эффекты, скрывающие аимбот.", 310.0f);
 		}
-		else
-			Frame(Other ? "Другое" : "Геймплей", false);
+		else if(Other)
+			Frame("Другое", false);
 
 		auto Row = [&](CUIRect &Area) {
 			CUIRect Line;
@@ -341,9 +465,7 @@ void CMenus::RenderSettings(CUIRect MainView)
 
 		if(Other)
 			Toggle(g_Config.m_TcSessionChat, "История чата за сессию (4096 сообщений)", "Откройте чат и прокручивайте колесом вверх. При отключении останутся 64 сообщения. История очищается при новом подключении.");
-		else if(!Visual)
-			Toggle(g_Config.m_TcDummyOwner, "Ник владельца над чужим дамми", "По имени [D] Ник ищет игрока с точно таким ником. Сервер не подтверждает владельца. Свой дамми исключён.");
-		else
+		else if(Visual)
 		{
 			Toggle(g_Config.m_TcReverseLook, "Разворот взгляда на 180°", "Глаза смотрят назад. В сети вращение имеет приоритет. При стрельбе и хуке передаётся реальный прицел.");
 			if(Toggle(g_Config.m_TcSpinCrosshair, "SpinCrosshair", "Плавно вращает прицел для других игроков. Непрерывное вращение при стрельбе и хуке требует совместимого сервера.", SPIN))
@@ -419,6 +541,7 @@ void CMenus::RenderSettings(CUIRect MainView)
 				}
 			});
 		}
+		Scroll.End();
 	}
 	else if(g_Config.m_UiSettingsPage == SETTINGS_PROFILES) // TClient
 	{

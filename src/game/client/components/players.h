@@ -29,6 +29,7 @@ class CPlayers : public CComponent
 	} m_Spider;
 	void PlaceSpider(vec2 Player);
 	void RenderSpider();
+	void RenderImpact();
 	void StepSpider(vec2 Player);
 	void DrawSpider(vec2 Player);
 
@@ -93,6 +94,9 @@ public:
 	int Sizeof() const override { return sizeof(*this); }
 	void OnInit() override;
 	void OnReset() override;
+	static int &WeaponScalePercent(int Weapon);
+	void WeaponPreview(int Weapon, vec2 Pos, float Size);
+	void ImpactMarker(int Weapon, vec2 Pos, bool Preview);
 	void ResetSpider() { m_Spider.m_ClientId = -1; }
 	void StartMorphSpawn(vec2 Position);
 	void RenderMorphSpawn();

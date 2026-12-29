@@ -171,12 +171,16 @@ void CMenus::RenderBestClient(CUIRect MainView)
 	{
 		Card(false, "Инпуты", 14);
 		static int s_Mode = BC_INPUTS_FAST;
-		if(g_Config.m_BcInputs)
+		if(g_Config.m_BcInputs && g_Config.m_BcInputs != BC_INPUTS_ASTRA)
 			s_Mode = g_Config.m_BcInputs;
-		if(Check(g_Config.m_BcInputs, "Включить инпуты", "Меняет локальное предсказание движений. Сервер продолжает считать физику по правилам DDNet.") && g_Config.m_BcInputs)
-			g_Config.m_BcInputs = s_Mode;
-		static CButtonContainer s_aModes[11];
-		static const char *s_apModes[] = {"Фаст", "Бест", "Сайко", "Дельта", "F", "Клауд", "Meow", "Снег", "Далее", "Nova", "Astra"};
+		const bool Active = g_Config.m_BcInputs && g_Config.m_BcInputs != BC_INPUTS_ASTRA;
+		CUIRect Enable = Row();
+		static CButtonContainer s_Enable;
+		if(DoButton_CheckBox(&s_Enable, "Включить инпуты", Active, &Enable))
+			g_Config.m_BcInputs = Active ? 0 : s_Mode;
+		Tip(&s_Enable, Enable, "Заменяет активный профиль. Astra находится в TClientModed → Геймплей.");
+		static CButtonContainer s_aModes[10];
+		static const char *s_apModes[] = {"Фаст", "Бест", "Сайко", "Дельта", "F", "Клауд", "Meow", "Снег", "Далее", "Nova"};
 		static const char *s_apTips[] = {
 			"Фаст применяет ввод перед следующим тиком. Смещение задаётся в миллисекундах.",
 			"Бест позволяет настроить сглаживание, компенсацию задержки и интерполяцию.",
@@ -187,13 +191,12 @@ void CMenus::RenderBestClient(CUIRect MainView)
 			"Meow даёт точную настройку долей тика при предсказании.",
 			"Снег позволяет установить отдельное смещение на время хука.",
 			"Далее использует собственную историю ввода и предсказанных позиций.",
-			"Nova позволяет использовать систему предсказания NovaClient.",
-			"Astra сглаживает небольшие поправки позиции после обновлений сервера. Ввод и физика остаются прежними."};
-		for(int Start : {0, 6})
+			"Nova позволяет использовать систему предсказания NovaClient."};
+		for(int Start : {0, 5})
 		{
 			CUIRect Bar = Row();
-			const float Width = Bar.w / (Start == 0 ? 6 : 5);
-			for(int i = Start; i < (Start == 0 ? 6 : 11); ++i)
+			const float Width = Bar.w / 5;
+			for(int i = Start; i < Start + 5; ++i)
 			{
 				CUIRect Button;
 				Bar.VSplitLeft(Width, &Button, &Bar);
@@ -201,13 +204,13 @@ void CMenus::RenderBestClient(CUIRect MainView)
 				if(DoButton_Menu(&s_aModes[i], s_apModes[i], s_Mode == i + 1, &Button, BUTTONFLAG_LEFT, nullptr, IGraphics::CORNER_ALL, 4))
 				{
 					s_Mode = i + 1;
-					if(g_Config.m_BcInputs)
+					if(Active)
 						g_Config.m_BcInputs = s_Mode;
 				}
 				Tip(&s_aModes[i], Button, s_apTips[i]);
 			}
 		}
-		Info(g_Config.m_BcInputs ? "Предсказание включено" : "Профиль можно настроить до включения");
+		Info(Active ? "Предсказание включено" : "Профиль можно настроить до включения");
 		struct SMode
 		{
 			int *m_pAmount;
@@ -218,7 +221,7 @@ void CMenus::RenderBestClient(CUIRect MainView)
 		const SMode aModes[] = {
 			PROFILE(TcFast, 1), PROFILE(BcBest, 100), PROFILE(BcSaiko, 100), PROFILE(BcDelta, 100),
 			PROFILE(BcF, 1000), PROFILE(BcCloud, 100), PROFILE(BcMeow, 1000000), PROFILE(BcSnow, 100),
-			PROFILE(BcNext, 100), PROFILE(BcNova, 100), PROFILE(BcAstra, 1)};
+			PROFILE(BcNext, 100), PROFILE(BcNova, 100)};
 #undef PROFILE
 		const auto &Mode = aModes[s_Mode - 1];
 		if(Mode.m_Scale == 1)
@@ -251,8 +254,6 @@ void CMenus::RenderBestClient(CUIRect MainView)
 		}
 		else if(s_Mode == BC_INPUTS_NOVA)
 			Check(g_Config.m_BcNovaInputPredictionSystem, "Предсказание NovaClient", "Использует алгоритм предсказания движения из NovaClient.");
-		else if(s_Mode == BC_INPUTS_ASTRA)
-			Slider(g_Config.m_BcAstraInputStability, "Стабилизация", 0, 100, "%", "Сглаживает небольшие поправки позиции. При нуле поправки видны сразу.");
 		Check(g_Config.m_ClSubTickAiming, "Сабтик аиминг", "Запоминает направление в момент нажатия хука или выстрела.");
 		if(!g_Config.m_ClSubTickAiming)
 			Check(g_Config.m_TcFastInputRepredictHook, "Пересчёт хука", "Повторно предсказывает хук при изменении направления.");
