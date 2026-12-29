@@ -358,95 +358,44 @@ protected:
 	static int DemolistFetchCallback(const CFsFileInfo *pInfo, int IsDir, int StorageType, void *pUser);
 
 	// friends
-	class CFriendItem
+	struct CFriendItem
 	{
 		char m_aName[MAX_NAME_LENGTH];
 		char m_aClan[MAX_CLAN_LENGTH];
-		const CServerInfo *m_pServerInfo;
-		int m_FriendState;
-		bool m_IsPlayer;
-		bool m_IsAfk;
-		// skin info 0.6
-		char m_aSkin[MAX_SKIN_LENGTH];
-		bool m_CustomSkinColors;
-		int m_CustomSkinColorBody;
-		int m_CustomSkinColorFeet;
-		// skin info 0.7
-		char m_aaSkin7[protocol7::NUM_SKINPARTS][protocol7::MAX_SKIN_LENGTH];
-		bool m_aUseCustomSkinColor7[protocol7::NUM_SKINPARTS];
-		int m_aCustomSkinColor7[protocol7::NUM_SKINPARTS];
+		int m_ServerIndex;
+		int m_ClientIndex;
 
-	public:
-		CFriendItem(const CFriendInfo *pFriendInfo) :
-			m_pServerInfo(nullptr),
-			m_IsPlayer(false),
-			m_IsAfk(false),
-			m_CustomSkinColors(false),
-			m_CustomSkinColorBody(0),
-			m_CustomSkinColorFeet(0)
+		CFriendItem(const char *pName, const char *pClan, int Server = -1, int Client = -1) :
+			m_ServerIndex(Server), m_ClientIndex(Client)
 		{
-			str_copy(m_aName, pFriendInfo->m_aName);
-			str_copy(m_aClan, pFriendInfo->m_aClan);
-			m_FriendState = m_aName[0] == '\0' ? IFriends::FRIEND_CLAN : IFriends::FRIEND_PLAYER;
-			m_aSkin[0] = '\0';
-			for(int Part = 0; Part < protocol7::NUM_SKINPARTS; Part++)
-			{
-				m_aaSkin7[Part][0] = '\0';
-				m_aUseCustomSkinColor7[Part] = false;
-				m_aCustomSkinColor7[Part] = 0;
-			}
-		}
-		CFriendItem(const CServerInfo::CClient &CurrentClient, const CServerInfo *pServerInfo) :
-			m_pServerInfo(pServerInfo),
-			m_FriendState(CurrentClient.m_FriendState),
-			m_IsPlayer(CurrentClient.m_Player),
-			m_IsAfk(CurrentClient.m_Afk),
-			m_CustomSkinColors(CurrentClient.m_CustomSkinColors),
-			m_CustomSkinColorBody(CurrentClient.m_CustomSkinColorBody),
-			m_CustomSkinColorFeet(CurrentClient.m_CustomSkinColorFeet)
-		{
-			str_copy(m_aName, CurrentClient.m_aName);
-			str_copy(m_aClan, CurrentClient.m_aClan);
-			str_copy(m_aSkin, CurrentClient.m_aSkin);
-			for(int Part = 0; Part < protocol7::NUM_SKINPARTS; Part++)
-			{
-				str_copy(m_aaSkin7[Part], CurrentClient.m_aaSkin7[Part]);
-				m_aUseCustomSkinColor7[Part] = CurrentClient.m_aUseCustomSkinColor7[Part];
-				m_aCustomSkinColor7[Part] = CurrentClient.m_aCustomSkinColor7[Part];
-			}
+			str_copy(m_aName, pName);
+			str_copy(m_aClan, pClan);
 		}
 
 		const char *Name() const { return m_aName; }
 		const char *Clan() const { return m_aClan; }
-		const CServerInfo *ServerInfo() const { return m_pServerInfo; }
-		int FriendState() const { return m_FriendState; }
-		bool IsPlayer() const { return m_IsPlayer; }
-		bool IsAfk() const { return m_IsAfk; }
-		// 0.6 skin
-		const char *Skin() const { return m_aSkin; }
-		bool CustomSkinColors() const { return m_CustomSkinColors; }
-		int CustomSkinColorBody() const { return m_CustomSkinColorBody; }
-		int CustomSkinColorFeet() const { return m_CustomSkinColorFeet; }
-		// 0.7 skin
-		const char *Skin7(int Part) const { return m_aaSkin7[Part]; }
-		bool UseCustomSkinColor7(int Part) const { return m_aUseCustomSkinColor7[Part]; }
-		int CustomSkinColor7(int Part) const { return m_aCustomSkinColor7[Part]; }
-
+		int FriendState() const { return m_aName[0] ? IFriends::FRIEND_PLAYER : IFriends::FRIEND_CLAN; }
 		const void *ListItemId() const { return &m_aName; }
-		const void *RemoveButtonId() const { return &m_FriendState; }
-		const void *CommunityTooltipId() const { return &m_IsPlayer; }
-		const void *SkinTooltipId() const { return &m_aSkin; }
-
-		bool operator<(const CFriendItem &Other) const
-		{
-			const int Result = str_comp_nocase(m_aName, Other.m_aName);
-			return Result < 0 || (Result == 0 && str_comp_nocase(m_aClan, Other.m_aClan) < 0);
-		}
+		const void *RemoveButtonId() const { return &m_aClan; }
+		const void *CommunityTooltipId() const { return &m_ServerIndex; }
+		const void *SkinTooltipId() const { return &m_ClientIndex; }
 	};
+
+	struct CFriendCache
+	{
+		unsigned m_Servers{}, m_Friends{}, m_Wars{}, m_Pins{};
+		bool m_IgnoreClan{}, m_Valid{}, m_HasFriend{}, m_HasClan{};
+	} m_FriendCache;
+	void UpdateBrowserFriends();
 
 	enum
 	{
-		FRIEND_PLAYER_ON = 0,
+		FRIEND_PIN,
+		FRIEND_TEAM,
+		FRIEND_ENEMY,
+		FRIEND_TEAM_CLAN,
+		FRIEND_ENEMY_CLAN,
+		FRIEND_PLAYER_ON,
 		FRIEND_CLAN_ON,
 		FRIEND_OFF,
 		NUM_FRIEND_TYPES

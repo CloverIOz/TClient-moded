@@ -214,6 +214,7 @@ void CWarList::UpdateWarEntry(int Index, const char *pName, const char *pClan, c
 		str_copy(m_vWarEntries[Index].m_aName, pName);
 		str_copy(m_vWarEntries[Index].m_aClan, pClan);
 		str_copy(m_vWarEntries[Index].m_aReason, pReason);
+		++m_EntriesRevision;
 		m_vWarEntries[Index].m_pWarType = pType;
 	}
 }
@@ -256,6 +257,7 @@ void CWarList::AddWarEntry(const char *pName, const char *pClan, const char *pRe
 
 	if(!g_Config.m_TcWarListAllowDuplicates)
 		RemoveWarEntryDuplicates(pName, pClan);
+	++m_EntriesRevision;
 	m_vWarEntries.push_back(Entry);
 }
 
@@ -271,7 +273,10 @@ void CWarList::RemoveWarEntryDuplicates(const char *pName, const char *pClan)
 			(str_comp(It->m_aClan, pClan) == 0);
 
 		if(IsDuplicate)
+		{
+			++m_EntriesRevision;
 			It = m_vWarEntries.erase(It);
+		}
 		else
 			++It;
 	}
@@ -300,7 +305,10 @@ void CWarList::RemoveWarEntry(const char *pName, const char *pClan, const char *
 	CWarEntry Entry(pWarType, pName, pClan, "");
 	auto It = std::find(m_vWarEntries.begin(), m_vWarEntries.end(), Entry);
 	if(It != m_vWarEntries.end())
+	{
+		++m_EntriesRevision;
 		m_vWarEntries.erase(It);
+	}
 }
 
 void CWarList::RemoveWarEntry(CWarEntry *Entry)
@@ -308,7 +316,10 @@ void CWarList::RemoveWarEntry(CWarEntry *Entry)
 	auto It = std::find_if(m_vWarEntries.begin(), m_vWarEntries.end(),
 		[Entry](const CWarEntry &WarEntry) { return &WarEntry == Entry; });
 	if(It != m_vWarEntries.end())
+	{
+		++m_EntriesRevision;
 		m_vWarEntries.erase(It);
+	}
 }
 
 void CWarList::RemoveWarType(const char *pType)
@@ -328,6 +339,7 @@ void CWarList::RemoveWarType(const char *pType)
 		{
 			if(*Entry.m_pWarType == **It)
 			{
+				++m_EntriesRevision;
 				Entry.m_pWarType = m_pWarTypeNone;
 			}
 		}

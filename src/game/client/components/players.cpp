@@ -1361,7 +1361,8 @@ void CPlayers::WeaponPreview(int Weapon, vec2 Pos, const CTeeRenderInfo &Tee)
 
 void CPlayers::ImpactMarker(int Weapon, vec2 Pos, bool Preview)
 {
-	const bool Blast = Weapon == WEAPON_GRENADE && g_Config.m_TcImpactBlast && g_Config.m_TcImpactBlastAlpha > 0;
+	const bool Blast = Weapon == WEAPON_GRENADE && g_Config.m_TcImpactBlast && g_Config.m_TcImpactBlastAlpha > 0 &&
+		(Preview || std::abs((float)GameClient()->m_aTuning[g_Config.m_ClDummy].m_ExplosionStrength) >= 1.f);
 	const bool Laser = Weapon == WEAPON_LASER;
 	const bool Shotgun = Weapon == WEAPON_SHOTGUN;
 	const int Alpha = Laser ? g_Config.m_TcImpactLaserAlpha : Shotgun ? g_Config.m_TcImpactShotgunAlpha : g_Config.m_TcImpactGrenadeAlpha;
@@ -1373,8 +1374,10 @@ void CPlayers::ImpactMarker(int Weapon, vec2 Pos, bool Preview)
 	if(Blast)
 	{
 		Graphics()->SetColor(color_cast<ColorRGBA>(ColorHSLA(g_Config.m_TcImpactBlastColor)).WithAlpha(g_Config.m_TcImpactBlastAlpha / 100.f));
-		// Same outer radius as CGameWorld::CreateExplosion.
-		const float Radius = Preview ? 23.f : 135.f;
+		// CreateExplosion tests the center and truncates the attenuated damage.
+		// Draw the boundary touched by the outside of a tee at the last nonzero hit.
+		const float Strength = std::abs((float)GameClient()->m_aTuning[g_Config.m_ClDummy].m_ExplosionStrength);
+		const float Radius = Preview ? 23.f : 135.f - (135.f - 48.f) / Strength - CCharacterCore::PhysicalSize();
 		const float Half = g_Config.m_TcImpactBlastSize * 0.5f;
 		static const auto s_aCircle = [] {
 			std::array<vec2, 81> aCircle;
@@ -1434,7 +1437,10 @@ void CPlayers::RenderImpact()
 	const vec2 Start = Local.m_IsPredictedLocal ? Local.m_Predicted.m_Pos : Local.m_RenderPos;
 	auto &Cache = m_Impact;
 	const int Rate = Client()->GameTickSpeed();
-	if(Cache.m_Weapon != Weapon || Cache.m_Start != Start || Cache.m_Target != Target ||
+	const int GameTick = Client()->GameTick(g_Config.m_ClDummy);
+	const int PredTick = Client()->PredGameTick(g_Config.m_ClDummy);
+	if(Cache.m_GameTick != GameTick || Cache.m_PredTick != PredTick || Cache.m_Owner != Snap.m_LocalClientId ||
+		Cache.m_Weapon != Weapon || Cache.m_Start != Start || Cache.m_Target != Target ||
 		Cache.m_Speed != Tune.m_GrenadeSpeed || Cache.m_Curvature != Tune.m_GrenadeCurvature ||
 		Cache.m_Lifetime != Tune.m_GrenadeLifetime || Cache.m_Reach != Tune.m_LaserReach ||
 		Cache.m_BounceCost != Tune.m_LaserBounceCost || Cache.m_Bounces != Tune.m_LaserBounceNum ||
@@ -1442,7 +1448,7 @@ void CPlayers::RenderImpact()
 	{
 		Cache = {Weapon, Start, Target, Start, Tune.m_GrenadeSpeed, Tune.m_GrenadeCurvature,
 			Tune.m_GrenadeLifetime, Tune.m_LaserReach, Tune.m_LaserBounceCost, Tune.m_LaserBounceNum,
-			Rate, g_Config.m_SvOldTeleportWeapons, false};
+			Rate, g_Config.m_SvOldTeleportWeapons, GameTick, PredTick, Snap.m_LocalClientId, false};
 		Cache.m_Visible = TraceImpact(Weapon, Cache.m_End, Target == vec2(0, 0) ? vec2(1, 0) : normalize(Target));
 	}
 	if(Cache.m_Visible)
@@ -1457,6 +1463,13 @@ void CPlayers::RenderImpact()
 bool CPlayers::TraceImpact(int Weapon, vec2 &Pos, vec2 Dir)
 {
 	const auto &Tune = GameClient()->m_aTuning[g_Config.m_ClDummy];
+	const int Owner = GameClient()->m_Snap.m_LocalClientId;
+	auto &World = GameClient()->m_aClients[Owner].m_IsPredictedLocal ? GameClient()->m_PredictedWorld : GameClient()->m_GameWorld;
+	const auto *pOwner = World.GetCharacterById(Owner);
+	const bool HitOthers = pOwner && !(Weapon == WEAPON_GRENADE ? pOwner->GrenadeHitDisabled() :
+		Weapon == WEAPON_SHOTGUN ? pOwner->ShotgunHitDisabled() : pOwner->LaserHitDisabled());
+	// IntersectCharacter applies team/solo rules and returns DDNet's closest
+	// hit position on the segment. Always clip to the wall before testing tees.
 	if(Weapon == WEAPON_GRENADE)
 	{
 		vec2 Start = Pos + Dir * (CCharacterCore::PhysicalSize() * 0.75f);
@@ -1468,7 +1481,14 @@ bool CPlayers::TraceImpact(int Weapon, vec2 &Pos, vec2 Dir)
 		{
 			const vec2 Next = CalcPos(Start, Dir, Tune.m_GrenadeCurvature, Tune.m_GrenadeSpeed, (Tick - StartTick) / (float)Rate);
 			vec2 Hit;
-			if(Collision()->IntersectLine(Pos, Next, &Hit, nullptr))
+			const bool Wall = Collision()->IntersectLine(Pos, Next, &Hit, nullptr);
+			vec2 Contact;
+			if(HitOthers && World.IntersectCharacter(Pos, Hit, 6.f, Contact, pOwner, Owner))
+			{
+				Pos = Contact;
+				break;
+			}
+			if(Wall)
 			{
 				Pos = Hit;
 				break;
@@ -1500,6 +1520,14 @@ bool CPlayers::TraceImpact(int Weapon, vec2 &Pos, vec2 Dir)
 			vec2 End;
 			int Tele = 0;
 			const int Tile = Collision()->IntersectLineTeleWeapon(Pos, Pos + Dir * Energy, nullptr, &End, &Tele);
+			const bool HitSelf = Bounces > 0 && World.m_WorldConfig.m_IsDDRace && !World.m_WorldConfig.m_OldLaser;
+			vec2 Contact;
+			if(pOwner && (HitOthers || HitSelf) && World.IntersectCharacter(Pos, End, 0.f, Contact,
+				HitSelf ? nullptr : pOwner, Owner, HitOthers ? nullptr : pOwner))
+			{
+				Pos = Contact;
+				break;
+			}
 			if(!Tile)
 			{
 				Pos = End;

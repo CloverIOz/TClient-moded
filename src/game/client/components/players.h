@@ -36,6 +36,7 @@ class CPlayers : public CComponent
 		float m_Speed{}, m_Curvature{}, m_Lifetime{};
 		float m_Reach{}, m_BounceCost{}, m_Bounces{};
 		int m_Rate{}, m_OldTeleport{};
+		int m_GameTick{}, m_PredTick{}, m_Owner{};
 		bool m_Visible = false;
 	} m_Impact;
 	void RenderImpact();

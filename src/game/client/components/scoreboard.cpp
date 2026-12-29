@@ -98,16 +98,22 @@ void CScoreboard::ConToggleScoreboardCursor(IConsole::IResult *pResult, void *pU
 	pSelf->m_LastMousePos = OldMousePos;
 }
 
+void CScoreboard::SetPinned(const char *pName, bool Pinned)
+{
+	if(!pName[0] || str_length(pName) >= MAX_NAME_LENGTH || !str_utf8_check(pName))
+		return;
+	const bool Changed = Pinned ? m_Pins.emplace(pName).second : m_Pins.erase(pName) != 0;
+	if(Changed)
+	{
+		++m_PinsRevision;
+		InvalidatePins();
+	}
+}
+
 void CScoreboard::OnConsoleInit()
 {
 	Console()->Register("tc_pin", "s[name]", CFGFLAG_CLIENT, [](IConsole::IResult *pResult, void *pUser) {
-		const char *pName = pResult->GetString(0);
-		if(pName[0] && str_length(pName) < MAX_NAME_LENGTH && str_utf8_check(pName))
-		{
-			auto *pBoard = static_cast<CScoreboard *>(pUser);
-			if(pBoard->m_Pins.emplace(pName).second)
-				pBoard->InvalidatePins();
-		}
+		static_cast<CScoreboard *>(pUser)->SetPinned(pResult->GetString(0), true);
 	}, this, "Remember a scoreboard pin by exact name");
 	if(auto *pManager = Kernel()->RequestInterface<IConfigManager>())
 	{
@@ -1395,12 +1401,8 @@ CUi::EPopupMenuFunctionResult CScoreboard::CScoreboardPopupContext::Render(void 
 
 	if(pUi->DoButton_PopupMenu(&pPopupContext->m_PinAction, Client.m_ScoreboardPinned ? "Открепить" : "Закрепить", &Container, FontSize, TEXTALIGN_MC))
 	{
-		if(Client.m_ScoreboardPinned)
-			pScoreboard->m_Pins.erase(Client.m_aName);
-		else
-			pScoreboard->m_Pins.emplace(Client.m_aName);
 		Client.m_ScoreboardPinned = !Client.m_ScoreboardPinned;
-		pScoreboard->InvalidatePins();
+		pScoreboard->SetPinned(Client.m_aName, Client.m_ScoreboardPinned);
 		return CUi::POPUP_CLOSE_CURRENT;
 	}
 	View.HSplitTop(ItemSpacing * 2, nullptr, &View);

@@ -150,6 +150,7 @@ public:
 	CWarType *m_pWarTypeNone = m_WarTypes[0];
 
 	// Duplicate war entries ARE allowed
+	unsigned m_EntriesRevision = 0;
 	std::vector<CWarEntry> m_vWarEntries;
 	// TODO: create an unordered map for war clans and war names, to speed up updating the WarPlayers cache
 	// It should be updated when m_WarList changes

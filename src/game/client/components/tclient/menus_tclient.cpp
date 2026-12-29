@@ -1390,6 +1390,14 @@ void CMenus::RenderSettingsTClientWarList(CUIRect MainView)
 
 	// ======WAR ENTRIES======
 	static CWarEntry *s_pSelectedEntry = nullptr;
+	static unsigned s_SelectionRevision = 0;
+	auto &Wars = GameClient()->m_WarList;
+	if(s_SelectionRevision != Wars.m_EntriesRevision)
+	{
+		s_pSelectedEntry = nullptr;
+		s_SelectionRevision = Wars.m_EntriesRevision;
+	}
+	CWarEntry *pRemoveEntry = nullptr;
 	static CWarType *s_pSelectedType = GameClient()->m_WarList.m_WarTypes[0];
 	{
 		Column1.HSplitTop(HeadlineHeight, &Label, &Column1);
@@ -1453,7 +1461,7 @@ void CMenus::RenderSettingsTClientWarList(CUIRect MainView)
 			DeleteButton.VSplitRight(MarginExtraSmall, &DeleteButton, nullptr);
 
 			if(Ui()->DoButton_FontIcon(&s_vDeleteButtons[i], FontIcon::TRASH, 0, &DeleteButton, IGraphics::CORNER_ALL))
-				GameClient()->m_WarList.RemoveWarEntry(pEntry);
+				pRemoveEntry = pEntry;
 
 			bool IsClan = false;
 			char aBuf[32];
@@ -1496,7 +1504,8 @@ void CMenus::RenderSettingsTClientWarList(CUIRect MainView)
 			TextRender()->TextColor(TextRender()->DefaultTextColor());
 		}
 		const int NewSelectedEntry = s_EntriesListBox.DoEnd();
-		if(SelectedOldEntry != NewSelectedEntry || (SelectedOldEntry >= 0 && Ui()->HotItem() == &s_vItemIds[NewSelectedEntry] && Ui()->MouseButtonClicked(0)))
+		if(NewSelectedEntry >= 0 && (size_t)NewSelectedEntry < vpFilteredEntries.size() &&
+			(SelectedOldEntry != NewSelectedEntry || (Ui()->HotItem() == &s_vItemIds[NewSelectedEntry] && Ui()->MouseButtonClicked(0))))
 		{
 			s_pSelectedEntry = vpFilteredEntries[NewSelectedEntry];
 			if(!Ui()->LastMouseButton(1) && !Ui()->LastMouseButton(2))
@@ -1518,6 +1527,11 @@ void CMenus::RenderSettingsTClientWarList(CUIRect MainView)
 			}
 		}
 
+		if(pRemoveEntry)
+		{
+			Wars.RemoveWarEntry(pRemoveEntry);
+			s_pSelectedEntry = nullptr;
+		}
 		Ui()->DoEditBox_Search(&s_EntriesFilterInput, &EntriesSearch, 14.0f, !Ui()->IsPopupOpen() && !GameClient()->m_GameConsole.IsActive());
 	}
 
@@ -1595,10 +1609,8 @@ void CMenus::RenderSettingsTClientWarList(CUIRect MainView)
 	{
 		if(s_pSelectedEntry && s_pSelectedType && (str_comp(s_aEntryName, "") != 0 || str_comp(s_aEntryClan, "") != 0))
 		{
-			str_copy(s_pSelectedEntry->m_aName, s_aEntryName);
-			str_copy(s_pSelectedEntry->m_aClan, s_aEntryClan);
-			str_copy(s_pSelectedEntry->m_aReason, s_aEntryReason);
-			s_pSelectedEntry->m_pWarType = s_pSelectedType;
+			Wars.UpdateWarEntry((int)(s_pSelectedEntry - Wars.m_vWarEntries.data()), s_aEntryName, s_aEntryClan, s_aEntryReason, s_pSelectedType);
+			s_SelectionRevision = Wars.m_EntriesRevision;
 		}
 	}
 	if(DoButtonLineSize_Menu(&s_AddButton, TCLocalize("Add Entry"), 0, &ButtonR, LineSize))

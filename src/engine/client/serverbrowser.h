@@ -262,6 +262,7 @@ public:
 	int LoadingProgression() const override;
 	void RequestResort() { m_NeedResort = true; }
 
+	unsigned ServerListRevision() const override { return m_ServerListRevision; }
 	int NumServers() const override { return m_vpServerlist.size(); }
 	const CServerInfo *Get(int Index) const override;
 	int Players(const CServerInfo &Item) const override;
@@ -421,7 +422,8 @@ private:
 	bool ValidateCountryName(const char *pCountryName) const;
 	bool ValidateTypeName(const char *pTypeName) const;
 
-	void SetInfo(CServerEntry *pEntry, const CServerInfo &Info) const;
+	unsigned m_ServerListRevision = 0;
+	void SetInfo(CServerEntry *pEntry, const CServerInfo &Info);
 	void SetLatency(NETADDR Addr, int Latency);
 
 	static bool ParseCommunityFinishes(CCommunity *pCommunity, const json_value &Finishes);

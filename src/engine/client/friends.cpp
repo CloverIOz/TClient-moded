@@ -122,6 +122,7 @@ void CFriends::AddFriend(const char *pName, const char *pClan)
 	str_copy(m_aFriends[m_NumFriends].m_aClan, pClan);
 	m_aFriends[m_NumFriends].m_NameHash = NameHash;
 	m_aFriends[m_NumFriends].m_ClanHash = ClanHash;
+	++m_Revision;
 	++m_NumFriends;
 }
 
@@ -144,6 +145,7 @@ void CFriends::RemoveFriend(int Index)
 {
 	dbg_assert(Index >= 0 && Index < m_NumFriends, "Invalid Index: %d", Index);
 	mem_move(&m_aFriends[Index], &m_aFriends[Index + 1], sizeof(CFriendInfo) * (m_NumFriends - (Index + 1)));
+	++m_Revision;
 	--m_NumFriends;
 }
 

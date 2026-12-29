@@ -744,9 +744,10 @@ static void ServerBrowserFormatAddresses(char *pBuffer, int BufferSize, NETADDR 
 	}
 }
 
-void CServerBrowser::SetInfo(CServerEntry *pEntry, const CServerInfo &Info) const
+void CServerBrowser::SetInfo(CServerEntry *pEntry, const CServerInfo &Info)
 {
 	const CServerInfo TmpInfo = pEntry->m_Info;
+	++m_ServerListRevision;
 	pEntry->m_Info = Info;
 	pEntry->m_Info.m_Favorite = TmpInfo.m_Favorite;
 	pEntry->m_Info.m_FavoriteAllowPing = TmpInfo.m_FavoriteAllowPing;
@@ -1261,6 +1262,7 @@ void CServerBrowser::CleanUp()
 {
 	// clear out everything
 	m_vSortedServerlist.clear();
+	++m_ServerListRevision;
 	m_vpServerlist.clear();
 	m_ServerlistStorage.clear();
 	m_NumSortedPlayers = 0;

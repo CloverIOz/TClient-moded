@@ -2,6 +2,10 @@
 /* If you are missing that file, acquire a complete release at teeworlds.com.                */
 #include "menus.h"
 
+#include <map>
+#include <set>
+#include <string_view>
+
 #include <base/dbg.h>
 #include <base/log.h>
 #include <base/time.h>
@@ -1453,55 +1457,123 @@ void CMenus::RenderServerbrowserInfoScoreboard(CUIRect View, const CServerInfo *
 	}
 }
 
+void CMenus::UpdateBrowserFriends()
+{
+	const auto &Board = GameClient()->m_Scoreboard;
+	const auto &Wars = GameClient()->m_WarList;
+	const auto *pFriends = GameClient()->Friends();
+	auto &Cache = m_FriendCache;
+	const bool IgnoreClan = g_Config.m_ClFriendsIgnoreClan;
+	if(Cache.m_Valid && Cache.m_Servers == ServerBrowser()->ServerListRevision() &&
+		Cache.m_Friends == pFriends->Revision() && Cache.m_Wars == Wars.m_EntriesRevision &&
+		Cache.m_Pins == Board.PinsRevision() && Cache.m_IgnoreClan == IgnoreClan)
+		return;
+
+	Cache = {ServerBrowser()->ServerListRevision(), pFriends->Revision(), Wars.m_EntriesRevision, Board.PinsRevision(), IgnoreClan, true};
+	for(auto &vItems : m_avFriends)
+		vItems.clear();
+
+	// Views only live through this rebuild. Cached rows own their labels and
+	// resolve server/client indices only after checking the server revision.
+	using TKey = std::pair<std::string_view, std::string_view>;
+	std::map<TKey, bool> Friends;
+	for(int i = 0; i < pFriends->NumFriends(); ++i)
+	{
+		const auto *pFriend = pFriends->GetFriend(i);
+		Cache.m_HasFriend |= pFriend->m_aName[0] != 0;
+		Cache.m_HasClan |= pFriend->m_aName[0] == 0;
+		Friends[{pFriend->m_aName, IgnoreClan && pFriend->m_aName[0] ? "" : pFriend->m_aClan}] = false;
+	}
+
+	std::set<std::string_view> aNames[FRIEND_PLAYER_ON];
+	for(const auto &Pin : Board.Pins())
+		aNames[FRIEND_PIN].insert(Pin);
+	for(const auto &Entry : Wars.m_vWarEntries)
+	{
+		const bool Team = Entry.m_pWarType == Wars.m_WarTypes[2];
+		if(!Team && Entry.m_pWarType != Wars.m_WarTypes[1])
+			continue;
+		if(Entry.m_aClan[0])
+			aNames[Team ? FRIEND_TEAM_CLAN : FRIEND_ENEMY_CLAN].insert(Entry.m_aClan);
+		else if(Entry.m_aName[0])
+			aNames[Team ? FRIEND_TEAM : FRIEND_ENEMY].insert(Entry.m_aName);
+	}
+
+	for(int Type : {FRIEND_TEAM_CLAN, FRIEND_ENEMY_CLAN})
+		for(auto Clan : aNames[Type])
+			m_avFriends[Type].emplace_back("", Clan.data());
+
+	std::set<TKey> SeenClanmates;
+	for(int i = 0; i < ServerBrowser()->NumServers(); ++i)
+	{
+		const auto *pServer = ServerBrowser()->Get(i);
+		if(!pServer)
+			continue;
+		for(int j = 0; j < (int)pServer->m_vClients.size(); ++j)
+		{
+			const auto &Player = pServer->m_vClients[j];
+			const char *pName = Player.m_aName;
+			const char *pClan = Player.m_aClan;
+			if(!pName[0])
+				continue;
+			for(int Type : {FRIEND_PIN, FRIEND_TEAM, FRIEND_ENEMY})
+			{
+				if(!aNames[Type].empty() && aNames[Type].erase(pName))
+					m_avFriends[Type].emplace_back(pName, pClan, i, j);
+			}
+			if(Friends.empty())
+				continue;
+			auto PlayerIt = Friends.find({pName, IgnoreClan ? "" : pClan});
+			auto ClanIt = Friends.find({"", pClan});
+			if(ClanIt != Friends.end())
+				ClanIt->second = true;
+			if(PlayerIt != Friends.end())
+			{
+				if(!PlayerIt->second)
+					m_avFriends[FRIEND_PLAYER_ON].emplace_back(pName, pClan, i, j);
+				PlayerIt->second = true;
+			}
+			else if(ClanIt != Friends.end() && SeenClanmates.emplace(pName, pClan).second)
+				m_avFriends[FRIEND_CLAN_ON].emplace_back(pName, pClan, i, j);
+		}
+	}
+	for(auto Name : aNames[FRIEND_PIN])
+		m_avFriends[FRIEND_PIN].emplace_back(Name.data(), "");
+	for(int i = 0; i < pFriends->NumFriends(); ++i)
+	{
+		const auto *pFriend = pFriends->GetFriend(i);
+		const auto It = Friends.find({pFriend->m_aName, IgnoreClan && pFriend->m_aName[0] ? "" : pFriend->m_aClan});
+		if(It != Friends.end() && !It->second)
+		{
+			Friends.erase(It);
+			m_avFriends[FRIEND_OFF].emplace_back(pFriend->m_aName, pFriend->m_aClan);
+		}
+	}
+	for(auto &vItems : m_avFriends)
+		std::sort(vItems.begin(), vItems.end(), [](const CFriendItem &A, const CFriendItem &B) {
+			if((A.m_ServerIndex >= 0) != (B.m_ServerIndex >= 0))
+				return A.m_ServerIndex >= 0;
+			const int Result = str_comp_nocase(A.Name(), B.Name());
+			return Result < 0 || (Result == 0 && str_comp_nocase(A.Clan(), B.Clan()) < 0);
+		});
+}
+
 void CMenus::RenderServerbrowserFriends(CUIRect View)
 {
 	const float FontSize = 10.0f;
-	static bool s_aListExtended[NUM_FRIEND_TYPES] = {true, true, false};
+	static bool s_aListExtended[NUM_FRIEND_TYPES] = {true, true, true, false, false, true, true, false};
 	const float SpacingH = 2.0f;
 
 	CUIRect List, ServerFriends;
-	View.HSplitBottom(70.0f, &List, &ServerFriends);
+	View.HSplitBottom(91.0f, &List, &ServerFriends);
 	List.HSplitTop(5.0f, nullptr, &List);
 	List.VSplitLeft(5.0f, nullptr, &List);
 
-	// calculate friends
-	// TODO: optimize this
 	m_pRemoveFriend = nullptr;
-	for(auto &vFriends : m_avFriends)
-		vFriends.clear();
-	m_avFriends[FRIEND_OFF].reserve(GameClient()->Friends()->NumFriends());
-	for(int FriendIndex = 0; FriendIndex < GameClient()->Friends()->NumFriends(); ++FriendIndex)
-	{
-		m_avFriends[FRIEND_OFF].emplace_back(GameClient()->Friends()->GetFriend(FriendIndex));
-	}
-	bool HasFriend = std::any_of(m_avFriends[FRIEND_OFF].begin(), m_avFriends[FRIEND_OFF].end(), [&](const auto &Friend) {
-		return Friend.Name()[0] != '\0';
-	}),
-	     HasClan = std::any_of(m_avFriends[FRIEND_OFF].begin(), m_avFriends[FRIEND_OFF].end(), [&](const auto &Friend) {
-		     return Friend.Name()[0] == '\0';
-	     });
-
-	for(int ServerIndex = 0; ServerIndex < ServerBrowser()->NumServers(); ++ServerIndex)
-	{
-		const CServerInfo *pEntry = ServerBrowser()->Get(ServerIndex);
-		if(pEntry->m_FriendState == IFriends::FRIEND_NO)
-			continue;
-
-		for(const CServerInfo::CClient &CurrentClient : pEntry->m_vClients)
-		{
-			if(CurrentClient.m_FriendState == IFriends::FRIEND_NO)
-				continue;
-
-			const int FriendIndex = CurrentClient.m_FriendState == IFriends::FRIEND_PLAYER ? FRIEND_PLAYER_ON : FRIEND_CLAN_ON;
-			m_avFriends[FriendIndex].emplace_back(CurrentClient, pEntry);
-			const auto &&RemovalPredicate = [CurrentClient](const CFriendItem &Friend) {
-				return (Friend.Name()[0] == '\0' || str_comp(Friend.Name(), CurrentClient.m_aName) == 0) && ((Friend.Name()[0] != '\0' && g_Config.m_ClFriendsIgnoreClan) || str_comp(Friend.Clan(), CurrentClient.m_aClan) == 0);
-			};
-			m_avFriends[FRIEND_OFF].erase(std::remove_if(m_avFriends[FRIEND_OFF].begin(), m_avFriends[FRIEND_OFF].end(), RemovalPredicate), m_avFriends[FRIEND_OFF].end());
-		}
-	}
-	for(auto &vFriends : m_avFriends)
-		std::sort(vFriends.begin(), vFriends.end());
+	UpdateBrowserFriends();
+	const float ClipTop = List.y;
+	const float ClipBottom = List.y + List.h;
+	const auto *pSelected = m_SelectedIndex >= 0 ? ServerBrowser()->SortedGet(m_SelectedIndex) : nullptr;
 
 	// friends list
 	static CScrollRegion s_ScrollRegion;
@@ -1529,6 +1601,21 @@ void CMenus::RenderServerbrowserFriends(CUIRect View)
 		TextRender()->SetFontPreset(EFontPreset::DEFAULT_FONT);
 		switch(FriendType)
 		{
+		case FRIEND_PIN:
+			str_format(aBuf, sizeof(aBuf), "Закреплённые игроки (%d)", (int)m_avFriends[FriendType].size());
+			break;
+		case FRIEND_TEAM:
+			str_format(aBuf, sizeof(aBuf), "Тиммейты в сети (%d)", (int)m_avFriends[FriendType].size());
+			break;
+		case FRIEND_ENEMY:
+			str_format(aBuf, sizeof(aBuf), "Противники в сети (%d)", (int)m_avFriends[FriendType].size());
+			break;
+		case FRIEND_TEAM_CLAN:
+			str_format(aBuf, sizeof(aBuf), "Кланы союзники (%d)", (int)m_avFriends[FriendType].size());
+			break;
+		case FRIEND_ENEMY_CLAN:
+			str_format(aBuf, sizeof(aBuf), "Вражеские кланы (%d)", (int)m_avFriends[FriendType].size());
+			break;
 		case FRIEND_PLAYER_ON:
 			str_format(aBuf, sizeof(aBuf), Localize("Online friends (%d)"), (int)m_avFriends[FriendType].size());
 			break;
@@ -1550,44 +1637,57 @@ void CMenus::RenderServerbrowserFriends(CUIRect View)
 		// entries
 		if(s_aListExtended[FriendType])
 		{
-			for(size_t FriendIndex = 0; FriendIndex < m_avFriends[FriendType].size(); ++FriendIndex)
+			const auto &vItems = m_avFriends[FriendType];
+			const bool ClanGroup = FriendType == FRIEND_TEAM_CLAN || FriendType == FRIEND_ENEMY_CLAN;
+			const bool SingleLine = ClanGroup || (FriendType == FRIEND_PIN && !vItems.empty() && vItems.front().m_ServerIndex < 0);
+			const float Step = (SingleLine ? 18.f : FriendType == FRIEND_OFF ? 26.f : 36.f) + SpacingH;
+			CUIRect Rows;
+			List.HSplitTop(Step * vItems.size(), &Rows, &List);
+			s_ScrollRegion.AddRect(Rows);
+			const int First = std::max(0, (int)((ClipTop - Rows.y) / Step));
+			for(int Index = First; Index < (int)vItems.size() && Rows.y + Index * Step < ClipBottom; ++Index)
 			{
-				// space
-				{
-					CUIRect Space;
-					List.HSplitTop(SpacingH, &Space, &List);
-					s_ScrollRegion.AddRect(Space);
-				}
-
-				CUIRect Rect;
-				const auto &Friend = m_avFriends[FriendType][FriendIndex];
-				List.HSplitTop(11.0f + 10.0f + 2 * 2.0f + 1.0f + (Friend.ServerInfo() == nullptr ? 0.0f : 10.0f), &Rect, &List);
-				s_ScrollRegion.AddRect(Rect);
+				CUIRect Rect = Rows;
+				Rect.y += Index * Step + SpacingH;
+				Rect.h = Step - SpacingH;
 				if(s_ScrollRegion.RectClipped(Rect))
 					continue;
+				const auto &Friend = vItems[Index];
+				const auto *pServer = Friend.m_ServerIndex >= 0 ? ServerBrowser()->Get(Friend.m_ServerIndex) : nullptr;
+				const auto *pPlayer = pServer && (size_t)Friend.m_ClientIndex < pServer->m_vClients.size() ? &pServer->m_vClients[Friend.m_ClientIndex] : nullptr;
 
 				const bool Inside = Ui()->HotItem() == Friend.ListItemId() || Ui()->HotItem() == Friend.RemoveButtonId() || Ui()->HotItem() == Friend.CommunityTooltipId() || Ui()->HotItem() == Friend.SkinTooltipId();
 				int ButtonResult = Ui()->DoButtonLogic(Friend.ListItemId(), 0, &Rect, BUTTONFLAG_LEFT);
 
-				if(Friend.ServerInfo())
+				if(pServer)
 				{
 					GameClient()->m_Tooltips.DoToolTip(Friend.ListItemId(), &Rect, Localize("Click to select server. Double click to join your friend."));
 				}
 
-				// Compare unsorted server id of the friend with the unsorted id of the currently selected server
-				bool InSelectedServer = m_SelectedIndex >= 0 && Friend.ServerInfo() && Friend.ServerInfo()->m_ServerIndex == ServerBrowser()->SortedGet(m_SelectedIndex)->m_ServerIndex;
+				// Both lookups refer to the same server list.
+				const bool InSelectedServer = pServer && pServer == pSelected;
 
-				const ColorRGBA Color = PlayerBackgroundColor(FriendType == FRIEND_PLAYER_ON, FriendType == FRIEND_CLAN_ON, FriendType == FRIEND_OFF ? true : Friend.IsAfk(), InSelectedServer, Inside);
+				const ColorRGBA Color = PlayerBackgroundColor(FriendType == FRIEND_PLAYER_ON || FriendType == FRIEND_PIN || FriendType == FRIEND_TEAM, FriendType == FRIEND_CLAN_ON, !pPlayer || pPlayer->m_Afk, InSelectedServer, Inside);
 				Rect.Draw(Color, IGraphics::CORNER_ALL, 5.0f);
 				Rect.Margin(2.0f, &Rect);
 
 				CUIRect RemoveButton, NameLabel, ClanLabel, InfoLabel;
+				if(SingleLine)
+				{
+					CUIRect Icon;
+					Rect.VSplitLeft(16.f, &Icon, &Rect);
+					TextRender()->SetFontPreset(EFontPreset::ICON_FONT);
+					Ui()->DoLabel(&Icon, ClanGroup ? FontIcon::ICON_USERS : FontIcon::THUMBTACK, 9.f, TEXTALIGN_MC);
+					TextRender()->SetFontPreset(EFontPreset::DEFAULT_FONT);
+					Ui()->DoLabel(&Rect, ClanGroup ? Friend.Clan() : Friend.Name(), FontSize, TEXTALIGN_ML);
+					continue;
+				}
 				Rect.HSplitTop(16.0f, &RemoveButton, nullptr);
 				RemoveButton.VSplitRight(13.0f, nullptr, &RemoveButton);
 				RemoveButton.HMargin((RemoveButton.h - RemoveButton.w) / 2.0f, &RemoveButton);
 				Rect.VSplitLeft(2.0f, nullptr, &Rect);
 
-				if(Friend.ServerInfo())
+				if(pServer)
 					Rect.HSplitBottom(10.0f, &Rect, &InfoLabel);
 				Rect.HSplitTop(11.0f + 10.0f, &Rect, nullptr);
 
@@ -1595,45 +1695,52 @@ void CMenus::RenderServerbrowserFriends(CUIRect View)
 				CUIRect Skin;
 				Rect.VSplitLeft(Rect.h, &Skin, &Rect);
 				Rect.VSplitLeft(2.0f, nullptr, &Rect);
-				if(Friend.Skin()[0] != '\0')
+				if(pPlayer && pPlayer->m_aSkin[0] != '\0')
 				{
-					const CTeeRenderInfo TeeInfo = GetTeeRenderInfo(vec2(Skin.w, Skin.h), Friend.Skin(), Friend.CustomSkinColors(), Friend.CustomSkinColorBody(), Friend.CustomSkinColorFeet());
+					const CTeeRenderInfo TeeInfo = GetTeeRenderInfo(vec2(Skin.w, Skin.h), pPlayer->m_aSkin, pPlayer->m_CustomSkinColors, pPlayer->m_CustomSkinColorBody, pPlayer->m_CustomSkinColorFeet);
 					const CAnimState *pIdleState = CAnimState::GetIdle();
 					vec2 OffsetToMid;
 					CRenderTools::GetRenderTeeOffsetToRenderedTee(pIdleState, &TeeInfo, OffsetToMid);
 					const vec2 TeeRenderPos = vec2(Skin.x + Skin.w / 2.0f, Skin.y + Skin.h * 0.55f + OffsetToMid.y);
-					RenderTools()->RenderTee(pIdleState, &TeeInfo, Friend.IsAfk() ? EMOTE_BLINK : EMOTE_NORMAL, vec2(1.0f, 0.0f), TeeRenderPos);
+					RenderTools()->RenderTee(pIdleState, &TeeInfo, pPlayer->m_Afk ? EMOTE_BLINK : EMOTE_NORMAL, vec2(1.0f, 0.0f), TeeRenderPos);
 					Ui()->DoButtonLogic(Friend.SkinTooltipId(), 0, &Skin, BUTTONFLAG_NONE);
-					GameClient()->m_Tooltips.DoToolTip(Friend.SkinTooltipId(), &Skin, Friend.Skin());
+					GameClient()->m_Tooltips.DoToolTip(Friend.SkinTooltipId(), &Skin, pPlayer->m_aSkin);
 				}
-				else if(Friend.Skin7(protocol7::SKINPART_BODY)[0] != '\0')
+				else if(pPlayer && pPlayer->m_aaSkin7[protocol7::SKINPART_BODY][0] != '\0')
 				{
 					CTeeRenderInfo TeeInfo;
 					TeeInfo.m_Size = std::min(Skin.w, Skin.h);
 					for(int Part = 0; Part < protocol7::NUM_SKINPARTS; Part++)
 					{
-						GameClient()->m_Skins7.FindSkinPart(Part, Friend.Skin7(Part), true)->ApplyTo(TeeInfo.m_aSixup[g_Config.m_ClDummy]);
-						GameClient()->m_Skins7.ApplyColorTo(TeeInfo.m_aSixup[g_Config.m_ClDummy], Friend.UseCustomSkinColor7(Part), Friend.CustomSkinColor7(Part), Part);
+						GameClient()->m_Skins7.FindSkinPart(Part, pPlayer->m_aaSkin7[Part], true)->ApplyTo(TeeInfo.m_aSixup[g_Config.m_ClDummy]);
+						GameClient()->m_Skins7.ApplyColorTo(TeeInfo.m_aSixup[g_Config.m_ClDummy], pPlayer->m_aUseCustomSkinColor7[Part], pPlayer->m_aCustomSkinColor7[Part], Part);
 					}
 					const CAnimState *pIdleState = CAnimState::GetIdle();
 					vec2 OffsetToMid;
 					CRenderTools::GetRenderTeeOffsetToRenderedTee(pIdleState, &TeeInfo, OffsetToMid);
 					const vec2 TeeRenderPos = vec2(Skin.x + Skin.w / 2.0f, Skin.y + Skin.h * 0.55f + OffsetToMid.y);
-					RenderTools()->RenderTee(pIdleState, &TeeInfo, Friend.IsAfk() ? EMOTE_BLINK : EMOTE_NORMAL, vec2(1.0f, 0.0f), TeeRenderPos);
+					RenderTools()->RenderTee(pIdleState, &TeeInfo, pPlayer->m_Afk ? EMOTE_BLINK : EMOTE_NORMAL, vec2(1.0f, 0.0f), TeeRenderPos);
 				}
 				Rect.HSplitTop(11.0f, &NameLabel, &ClanLabel);
 
-				// name
+				if(FriendType == FRIEND_PIN)
+				{
+					CUIRect Pin;
+					NameLabel.VSplitLeft(11.f, &Pin, &NameLabel);
+					TextRender()->SetFontPreset(EFontPreset::ICON_FONT);
+					Ui()->DoLabel(&Pin, FontIcon::THUMBTACK, 9.f, TEXTALIGN_MC);
+					TextRender()->SetFontPreset(EFontPreset::DEFAULT_FONT);
+				}
 				Ui()->DoLabel(&NameLabel, Friend.Name(), FontSize - 1.0f, TEXTALIGN_ML);
 
 				// clan
-				Ui()->DoLabel(&ClanLabel, Friend.Clan(), FontSize - 2.0f, TEXTALIGN_ML);
+				Ui()->DoLabel(&ClanLabel, FriendType == FRIEND_PIN && !pServer ? "Не в сети" : Friend.Clan(), FontSize - 2.0f, TEXTALIGN_ML);
 
 				// server info
-				if(Friend.ServerInfo())
+				if(pServer)
 				{
 					// community icon
-					const CCommunity *pCommunity = ServerBrowser()->Community(Friend.ServerInfo()->m_aCommunityId);
+					const CCommunity *pCommunity = ServerBrowser()->Community(pServer->m_aCommunityId);
 					if(pCommunity != nullptr)
 					{
 						const CCommunityIcon *pIcon = m_CommunityIcons.Find(pCommunity->Id());
@@ -1650,16 +1757,16 @@ void CMenus::RenderServerbrowserFriends(CUIRect View)
 
 					// server info text
 					char aLatency[16];
-					FormatServerbrowserPing(aLatency, Friend.ServerInfo());
+					FormatServerbrowserPing(aLatency, pServer);
 					if(aLatency[0] != '\0')
-						str_format(aBuf, sizeof(aBuf), "%s | %s | %s", Friend.ServerInfo()->m_aMap, Friend.ServerInfo()->m_aGameType, aLatency);
+						str_format(aBuf, sizeof(aBuf), "%s | %s | %s", pServer->m_aMap, pServer->m_aGameType, aLatency);
 					else
-						str_format(aBuf, sizeof(aBuf), "%s | %s", Friend.ServerInfo()->m_aMap, Friend.ServerInfo()->m_aGameType);
+						str_format(aBuf, sizeof(aBuf), "%s | %s", pServer->m_aMap, pServer->m_aGameType);
 					Ui()->DoLabel(&InfoLabel, aBuf, FontSize - 2.0f, TEXTALIGN_ML);
 				}
 
 				// remove button
-				if(Inside)
+				if(Inside && FriendType >= FRIEND_PLAYER_ON)
 				{
 					TextRender()->TextColor(Ui()->HotItem() == Friend.RemoveButtonId() ? TextRender()->DefaultTextColor() : ColorRGBA(0.4f, 0.4f, 0.4f, 1.0f));
 					TextRender()->SetFontPreset(EFontPreset::ICON_FONT);
@@ -1670,16 +1777,19 @@ void CMenus::RenderServerbrowserFriends(CUIRect View)
 					TextRender()->TextColor(TextRender()->DefaultTextColor());
 					if(Ui()->DoButtonLogic(Friend.RemoveButtonId(), 0, &RemoveButton, BUTTONFLAG_LEFT))
 					{
-						m_pRemoveFriend = &Friend;
+						// The server list may refresh while confirmation is open.
+						static CFriendItem s_PendingRemoval("", "");
+						s_PendingRemoval = CFriendItem(FriendType == FRIEND_CLAN_ON ? "" : Friend.Name(), Friend.Clan());
+						m_pRemoveFriend = &s_PendingRemoval;
 						ButtonResult = 0;
 					}
-					GameClient()->m_Tooltips.DoToolTip(Friend.RemoveButtonId(), &RemoveButton, Friend.FriendState() == IFriends::FRIEND_PLAYER ? Localize("Click to remove this player from your friends list.") : Localize("Click to remove this clan from your friends list."));
+					GameClient()->m_Tooltips.DoToolTip(Friend.RemoveButtonId(), &RemoveButton, FriendType != FRIEND_CLAN_ON && Friend.FriendState() == IFriends::FRIEND_PLAYER ? Localize("Click to remove this player from your friends list.") : Localize("Click to remove this clan from your friends list."));
 				}
 
 				// handle click and double click on item
-				if(ButtonResult && Friend.ServerInfo())
+				if(ButtonResult && pServer)
 				{
-					str_copy(g_Config.m_UiServerAddress, Friend.ServerInfo()->m_aAddress);
+					str_copy(g_Config.m_UiServerAddress, pServer->m_aAddress);
 					m_ServerBrowserShouldRevealSelection = true;
 					if(ButtonResult == 1 && Ui()->DoDoubleClickLogic(Friend.ListItemId()))
 					{
@@ -1690,10 +1800,10 @@ void CMenus::RenderServerbrowserFriends(CUIRect View)
 
 			// Render empty description
 			const char *pText = nullptr;
-			if(FriendType == FRIEND_PLAYER_ON && !HasFriend)
+			if(FriendType == FRIEND_PLAYER_ON && !m_FriendCache.m_HasFriend)
 				pText = Localize("Add friends by entering their name below or by clicking their name in the player list.");
-			else if(FriendType == FRIEND_CLAN_ON && !HasClan)
-				pText = Localize("Add clanmates by entering their clan below and leaving the name blank.");
+			else if(FriendType == FRIEND_CLAN_ON && !m_FriendCache.m_HasClan)
+				pText = "Здесь появятся участники кланов из списка друзей.";
 			if(pText != nullptr)
 			{
 				const float DescriptionMargin = 2.0f;
@@ -1726,8 +1836,7 @@ void CMenus::RenderServerbrowserFriends(CUIRect View)
 		PopupConfirm(Localize("Remove friend"), aMessage, Localize("Yes"), Localize("No"), &CMenus::PopupConfirmRemoveFriend);
 	}
 
-	// add friend
-	if(GameClient()->Friends()->NumFriends() < IFriends::MAX_FRIENDS)
+	// Add to the same lists used by the scoreboard and console.
 	{
 		CUIRect Button;
 		ServerFriends.Margin(5.0f, &ServerFriends);
@@ -1748,26 +1857,88 @@ void CMenus::RenderServerbrowserFriends(CUIRect View)
 		Ui()->DoEditBox(&s_ClanInput, &Button, FontSize + 2.0f);
 
 		ServerFriends.HSplitTop(3.0f, nullptr, &ServerFriends);
-		ServerFriends.HSplitTop(18.0f, &Button, &ServerFriends);
-		static CButtonContainer s_AddButton;
-		if(DoButton_Menu(&s_AddButton, s_NameInput.IsEmpty() && !s_ClanInput.IsEmpty() ? Localize("Add clan") : Localize("Add friend"), 0, &Button))
+		enum { ADD_FRIEND, ADD_WAR, ADD_PIN, ADD_TEAM_CLAN, ADD_WAR_CLAN, NUM_ACTIONS };
+		static CButtonContainer s_aButtons[NUM_ACTIONS];
+		const char *pName = s_NameInput.GetString();
+		const char *pClan = s_ClanInput.GetString();
+		const bool Name = !s_NameInput.IsEmpty();
+		const bool Clan = !s_ClanInput.IsEmpty();
+		const auto Enabled = [&](int Action) {
+			if(Action == ADD_FRIEND)
+				return Name && GameClient()->Friends()->NumFriends() < IFriends::MAX_FRIENDS;
+			if(Action == ADD_PIN || Action == ADD_WAR)
+				return Name && !Clan;
+			return Clan && !Name;
+		};
+		int Selected = -1;
+		const auto ActionButton = [&](int Action, const char *pLabel, CUIRect Area) {
+			const bool Active = Enabled(Action);
+			Area.Draw(ColorRGBA(1.f, 1.f, 1.f, !Active ? 0.06f : Ui()->HotItem() == &s_aButtons[Action] ? 0.45f : 0.25f), IGraphics::CORNER_ALL, 4.f);
+			if(!Active)
+				TextRender()->TextColor(TextRender()->DefaultTextColor().WithAlpha(0.35f));
+			CUIRect Label = Area;
+			if(Action == ADD_PIN)
+			{
+				CUIRect Icon;
+				Label.VSplitLeft(13.f, &Icon, &Label);
+				TextRender()->SetFontPreset(EFontPreset::ICON_FONT);
+				Ui()->DoLabel(&Icon, FontIcon::THUMBTACK, 9.f, TEXTALIGN_MC);
+				TextRender()->SetFontPreset(EFontPreset::DEFAULT_FONT);
+			}
+			Ui()->DoLabel(&Label, pLabel, FontSize, TEXTALIGN_MC);
+			TextRender()->TextColor(TextRender()->DefaultTextColor());
+			if(Active && Ui()->DoButtonLogic(&s_aButtons[Action], 0, &Area, BUTTONFLAG_LEFT))
+				Selected = Action;
+		};
+		CUIRect Left, Right;
+		ServerFriends.HSplitTop(18.f, &Button, &ServerFriends);
+		Button.VSplitLeft(Button.w * 0.31f, &Left, &Button);
+		Button.VSplitLeft(2.f, nullptr, &Button);
+		Button.VSplitLeft(Button.w * 0.36f, &Right, &Button);
+		Button.VSplitLeft(2.f, nullptr, &Button);
+		ActionButton(ADD_FRIEND, "+ Друг", Left);
+		ActionButton(ADD_WAR, "+ Вар", Right);
+		ActionButton(ADD_PIN, "Закрепить", Button);
+		ServerFriends.HSplitTop(3.f, nullptr, &ServerFriends);
+		ServerFriends.HSplitTop(18.f, &Button, nullptr);
+		Button.VSplitMid(&Left, &Right, 2.f);
+		ActionButton(ADD_TEAM_CLAN, "+ Клан тим", Left);
+		ActionButton(ADD_WAR_CLAN, "+ Клан вар", Right);
+
+		if(Selected >= 0 && Enabled(Selected))
 		{
-			GameClient()->Friends()->AddFriend(s_NameInput.GetString(), s_ClanInput.GetString());
+			if(Selected == ADD_FRIEND)
+			{
+				GameClient()->Friends()->AddFriend(pName, pClan);
+				FriendlistOnUpdate();
+				Client()->ServerBrowserUpdate();
+			}
+			else if(Selected == ADD_PIN)
+			{
+				GameClient()->m_Scoreboard.SetPinned(pName, true);
+			}
+			else
+			{
+				auto &Wars = GameClient()->m_WarList;
+				const char *pType = Wars.m_WarTypes[Selected == ADD_TEAM_CLAN ? 2 : 1]->m_aWarName;
+				if(!Wars.FindWarEntry(pName, pClan, pType))
+					Wars.AddWarEntry(pName, pClan, "", pType);
+			}
 			s_NameInput.Clear();
 			s_ClanInput.Clear();
-			FriendlistOnUpdate();
-			Client()->ServerBrowserUpdate();
 		}
 	}
 }
 
 void CMenus::FriendlistOnUpdate()
 {
-	// TODO: friends are currently updated every frame; optimize and only update friends when necessary
+	m_FriendCache.m_Valid = false;
 }
 
 void CMenus::PopupConfirmRemoveFriend()
 {
+	if(!m_pRemoveFriend)
+		return;
 	GameClient()->Friends()->RemoveFriend(m_pRemoveFriend->FriendState() == IFriends::FRIEND_PLAYER ? m_pRemoveFriend->Name() : "", m_pRemoveFriend->Clan());
 	FriendlistOnUpdate();
 	Client()->ServerBrowserUpdate();

@@ -18,7 +18,11 @@ struct CFriendInfo
 class IFriends : public IInterface
 {
 	MACRO_INTERFACE("friends")
+protected:
+	unsigned m_Revision = 0;
+
 public:
+	unsigned Revision() const { return m_Revision; }
 	enum
 	{
 		FRIEND_NO = 0,

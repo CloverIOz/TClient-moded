@@ -327,7 +327,7 @@ void CMenus::RenderSettings(CUIRect MainView)
 				Ui()->DoScrollbarOption(&g_Config.m_BcAstraInputStability, &g_Config.m_BcAstraInputStability, &Area, "Стабилизация", 0, 100, &CUi::ms_LinearScrollbarScale, 0, "%");
 				GameClient()->m_Tooltips.DoToolTip(&g_Config.m_BcAstraInputStability, &Area, "При нуле поправки позиции видны сразу.");
 			});
-			Card(IMPACT, "Точка попадания · Impact Point", "Показывает конечную точку выстрела по карте с учётом рикошетов и баллистики.", &g_Config.m_TcImpact, 1, 270, [&](CUIRect Area) {
+			Card(IMPACT, "Точка попадания · Impact Point", "Учитывает стены, игроков, рикошеты и баллистику. Круг показывает границу отталкивания по краю хитбокса ти.", &g_Config.m_TcImpact, 1, 270, [&](CUIRect Area) {
 				auto Point = [&](int Weapon, const char *pLabel, int &Enabled, unsigned &Color, int &Size, int &Alpha) {
 					const bool Blast = Weapon == -1;
 					CUIRect Group, Preview, Line, Picker;

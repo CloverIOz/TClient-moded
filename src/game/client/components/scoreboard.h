@@ -18,6 +18,7 @@ struct CNetObj_PlayerInfo;
 class CScoreboard : public CComponent
 {
 	std::set<std::string, std::less<>> m_Pins;
+	unsigned m_PinsRevision = 0;
 	bool m_PinsDirty = false;
 
 	struct CScoreboardRenderState
@@ -135,6 +136,9 @@ public:
 	bool OnInput(const IInput::CEvent &Event) override;
 
 	bool IsActive() const;
+	const auto &Pins() const { return m_Pins; }
+	unsigned PinsRevision() const { return m_PinsRevision; }
+	void SetPinned(const char *pName, bool Pinned);
 	void InvalidatePins() { m_PinsDirty = true; }
 };
 
